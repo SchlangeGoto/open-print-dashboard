@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Anybody, Geist, Geist_Mono } from "next/font/google";
 
 import { RevealObserver } from "@/components/RevealObserver";
 import { SiteNav } from "@/components/SiteNav";
@@ -15,6 +15,12 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+});
+
+const anybody = Anybody({
+  variable: "--font-anybody",
+  subsets: ["latin"],
+  axes: ["wdth"],
 });
 
 const title = `${SITE_NAME}: self-hosted Bambu Lab dashboard`;
@@ -69,7 +75,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${anybody.variable}`}>
       <body>
         <a
           href="#main"

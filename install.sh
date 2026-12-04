@@ -37,6 +37,11 @@ env_quote() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
+read_env() {
+  sed -n "s/^$1=//p" "${ENV_FILE:-.env}" 2>/dev/null | head -n1 | \
+    sed -e "s/^'//" -e "s/'$//" -e 's/^"//' -e 's/"$//'
+}
+
 TAG=""
 DOMAIN=""
 PROXY=""
@@ -53,16 +58,22 @@ PROJECT_NAME="openprintdashboard"
 ADMIN_EMAIL_SET=0
 ADMIN_PASSWORD_SET=0
 PROJECT_NAME_SET=0
+PROXY_SET=0
+BIND_SET=0
+APP_PORT_SET=0
+API_PORT_SET=0
+PROXY_FROM_ENV=0
+UNMANAGED_ENV=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) INSTALL_DIR="$2"; shift 2 ;;
     --domain) DOMAIN="$2"; shift 2 ;;
     --tag) TAG="$2"; shift 2 ;;
-    --proxy) PROXY="$2"; shift 2 ;;
-    --bind) BIND_ADDR="$2"; shift 2 ;;
-    --port) APP_PORT="$2"; shift 2 ;;
-    --api-port) API_PORT="$2"; shift 2 ;;
+    --proxy) PROXY="$2"; PROXY_SET=1; shift 2 ;;
+    --bind) BIND_ADDR="$2"; BIND_SET=1; shift 2 ;;
+    --port) APP_PORT="$2"; APP_PORT_SET=1; shift 2 ;;
+    --api-port) API_PORT="$2"; API_PORT_SET=1; shift 2 ;;
     --admin-email) ADMIN_EMAIL="$2"; ADMIN_EMAIL_SET=1; shift 2 ;;
     --admin-password) ADMIN_PASSWORD="$2"; ADMIN_PASSWORD_SET=1; shift 2 ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
@@ -115,7 +126,8 @@ case "$INSTALL_DIR" in
 esac
 mkdir -p "$INSTALL_DIR/deploy" 2>/dev/null || die "Cannot create $INSTALL_DIR (use sudo or --dir)"
 [ -w "$INSTALL_DIR" ] || die "$INSTALL_DIR is not writable (use sudo or --dir)"
-if [ -e "$INSTALL_DIR/.env" ]; then
+ENV_FILE="$INSTALL_DIR/.env"
+if [ -e "$ENV_FILE" ]; then
   if [ "$FORCE" != 1 ]; then
     die "Already installed in $INSTALL_DIR. Use --force to update the Compose files and keep its secrets."
   fi
@@ -144,6 +156,43 @@ validate_safe() {
       ;;
   esac
 }
+
+# Reuse the exposure settings an existing install already runs with. Without
+# this, `--force` would silently switch a reverse-proxy deployment to bundled
+# Caddy, rewrite its published ports, or demand --domain again.
+if [ "$EXISTING_ENV" = 1 ]; then
+  if [ "$PROXY_SET" = 0 ]; then
+    existing_proxy=$(read_env OPD_PROXY_MODE)
+    if [ -z "$existing_proxy" ]; then
+      # Installs older than OPD_PROXY_MODE used an override file for an
+      # external proxy.
+      if [ -f "$INSTALL_DIR/compose.override.yml" ]; then
+        existing_proxy="existing"
+      else
+        existing_proxy="bundled"
+      fi
+    fi
+    PROXY=$existing_proxy
+    PROXY_FROM_ENV=1
+  fi
+  if [ -z "$DOMAIN" ]; then
+    DOMAIN=$(read_env DOMAIN)
+  fi
+  if [ "$PROXY" = "existing" ]; then
+    if [ "$BIND_SET" = 0 ]; then
+      existing_bind=$(read_env APP_BIND)
+      BIND_ADDR=${existing_bind:-$BIND_ADDR}
+    fi
+    if [ "$APP_PORT_SET" = 0 ]; then
+      existing_app_port=$(read_env APP_PORT)
+      APP_PORT=${existing_app_port:-$APP_PORT}
+    fi
+    if [ "$API_PORT_SET" = 0 ]; then
+      existing_api_port=$(read_env API_PORT)
+      API_PORT=${existing_api_port:-$API_PORT}
+    fi
+  fi
+fi
 
 if [ -z "$PROXY" ]; then
   if [ "$NON_INTERACTIVE" = 1 ]; then
@@ -177,7 +226,7 @@ if [ -n "$DOMAIN" ]; then
   validate_safe "$DOMAIN" "Domain"
 fi
 
-if [ "$PROXY" = "existing" ] && [ "$NON_INTERACTIVE" = 0 ]; then
+if [ "$PROXY" = "existing" ] && [ "$PROXY_FROM_ENV" = 0 ] && [ "$NON_INTERACTIVE" = 0 ]; then
   blue "Where does your reverse proxy run?"
   printf '  1) Same host (app ports stay on 127.0.0.1)\n'
   printf '  2) Another machine (app ports bind to the network)\n'
@@ -235,11 +284,6 @@ curl -fsSL "$BASE_URL/compose.ghcr.yml" -o compose.ghcr.yml || \
 curl -fsSL "$BASE_URL/deploy/Caddyfile" -o deploy/Caddyfile || \
   die "Could not download deploy/Caddyfile for $TAG"
 
-read_env() {
-  sed -n "s/^$1=//p" .env 2>/dev/null | head -n1 | \
-    sed -e "s/^'//" -e "s/'$//" -e 's/^"//' -e 's/"$//'
-}
-
 if [ "$EXISTING_ENV" = 1 ]; then
   cp .env ".env.bak.$(date +%s)"
   POSTGRES_USER=$(read_env POSTGRES_USER)
@@ -295,6 +339,13 @@ fi
 FRONTEND_HOST="http://localhost:${APP_PORT}"
 [ -n "$DOMAIN" ] && FRONTEND_HOST="https://${DOMAIN}"
 
+if [ "$EXISTING_ENV" = 1 ]; then
+  # Keep the settings the installer does not manage (SMTP, tokens, push and
+  # email options). `--force` must not silently drop them from .env.
+  UNMANAGED_ENV=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE" 2>/dev/null | \
+    grep -vE '^(PROJECT_NAME|COMPOSE_PROJECT_NAME|DOMAIN|IMAGE_PREFIX|IMAGE_TAG|APP_VERSION|POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_DB|SECRET_KEY|BAMBU_CREDENTIALS_KEY|FIRST_SUPERUSER|FIRST_SUPERUSER_PASSWORD|FRONTEND_HOST|OPD_PROXY_MODE|COMPOSE_PROFILES|APP_BIND|APP_PORT|API_BIND|API_PORT)=' || true)
+fi
+
 umask 077
 {
   printf 'PROJECT_NAME=OpenPrintDash\n'
@@ -316,6 +367,9 @@ umask 077
   if [ "$PROXY" = "existing" ]; then
     printf 'APP_BIND=%s\nAPP_PORT=%s\nAPI_BIND=%s\nAPI_PORT=%s\n' \
       "$(env_quote "$BIND_ADDR")" "$APP_PORT" "$(env_quote "$BIND_ADDR")" "$API_PORT"
+  fi
+  if [ -n "$UNMANAGED_ENV" ]; then
+    printf '\n%s\n' "$UNMANAGED_ENV"
   fi
 } > .env
 chmod 600 .env

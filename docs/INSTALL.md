@@ -20,9 +20,11 @@ The install directory (`--dir`, default `/opt/openprintdashboard`), project
 name (`--project-name`, default: derived from the install directory) and release tag
 (`--tag vX.Y.Z`, default: latest GitHub release) are optional flags. Adding
 `--force` reuses the existing secrets and admin values when updating an install
-in place. Changing `FIRST_SUPERUSER_PASSWORD` only affects the initial account
-creation; an account that already exists is changed in the app's account
-settings, not by the env file.
+in place. It also keeps the install's exposure mode (bundled Caddy or an
+existing proxy), published ports and every `.env` setting the installer does not
+manage, such as SMTP or a GitHub token. Changing `FIRST_SUPERUSER_PASSWORD` only
+affects the initial account creation; an account that already exists is changed
+in the app's account settings, not by the env file.
 
 ## Bundled Caddy
 

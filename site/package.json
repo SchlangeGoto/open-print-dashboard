@@ -10,7 +10,7 @@
     "images:check": "node scripts/check-image-variants.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.73.0",
+    "lucide-react": "^1.78.0",
     "motion": "^14.14.0",
     "next": "16.4.6",
     "react": "19.3.1",

@@ -52,7 +52,7 @@ export function Filament() {
     const statementSection = main.querySelector<HTMLElement>(".fp-statement");
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const mobile = window.matchMedia("(max-width: 860px)").matches;
+    const mobile = window.matchMedia("(max-width: 900px)").matches;
 
     if (reduce || mobile) {
       svg.style.display = "none";

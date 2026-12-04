@@ -37,7 +37,7 @@ export function Scenes() {
         );
 
       gsap.utils
-        .toArray<HTMLElement>(".fp-statement .fp-h2, .fp-install .fp-h2")
+        .toArray<HTMLElement>(".fp-statement .fp-h2, .fp-install .fp-h2, .fp-phones .fp-h2")
         .forEach((el) => {
           gsap.from(el, {
             clipPath: "inset(0 0 100% 0)",
@@ -56,6 +56,21 @@ export function Scenes() {
             opacity: 0,
             duration: 0.7,
             delay: (i % 3) * 0.06,
+            ease: "power3.out",
+            scrollTrigger: { trigger: el, start: "top 90%", once: true },
+          });
+        });
+
+      gsap.utils
+        .toArray<HTMLElement>(
+          ".fp-phones__lede, .fp-phones__steps > li, .fp-phones__note, .fp-phones__deck"
+        )
+        .forEach((el, i) => {
+          gsap.from(el, {
+            y: 24,
+            opacity: 0,
+            duration: 0.8,
+            delay: (i % 4) * 0.05,
             ease: "power3.out",
             scrollTrigger: { trigger: el, start: "top 90%", once: true },
           });
@@ -88,8 +103,36 @@ export function Scenes() {
           },
         });
 
+        // Hero layers separate as the page leaves the fold: the headline drifts
+        // up faster than the cards, the small detail card sinks and turns.
+        gsap
+          .timeline({
+            scrollTrigger: {
+              trigger: ".fp-hero",
+              start: "top top",
+              end: "bottom top",
+              scrub: 0.6,
+            },
+          })
+          .to(
+            ".fp-title span",
+            { yPercent: (i: number) => -3 - i * 3.5, ease: "none" },
+            0
+          )
+          .to(
+            ".fp-hero__detail",
+            { yPercent: 17, rotate: -2.6, ease: "none" },
+            0
+          )
+          .to(
+            ".fp-hero__foot",
+            { yPercent: 12, opacity: 0.3, ease: "none" },
+            0
+          );
+
         gsap.to(".fp-hero__shot", {
-          yPercent: 6,
+          yPercent: 10,
+          xPercent: 1.6,
           ease: "none",
           scrollTrigger: {
             trigger: ".fp-hero",

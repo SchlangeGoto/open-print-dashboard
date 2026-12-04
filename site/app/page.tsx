@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Filament } from "@/components/filament/Filament";
 import { Scenes } from "@/components/filament/Scenes";
 import { CopyButton } from "@/components/CopyButton";
+import { NativePhones } from "@/components/NativePhones";
 import { SpoolMark } from "@/components/SpoolMark";
 import { DEMO_URL, DOCS_URL, GITHUB_URL } from "@/lib/site";
 
@@ -44,12 +45,23 @@ const jobs = [
     src: "/screenshots/analytics.jpg",
     alt: "Print analytics with success rate and material cost",
   },
+];
+
+const phoneSteps = [
   {
-    n: "06",
-    title: "Scanner",
-    line: "Point the phone at a Bambu box. The spool is created, not typed.",
-    src: "/screenshots/app-scan.jpg",
-    alt: "Native app scanning a Bambu filament box",
+    n: "01",
+    title: "Open the scanner",
+    body: "The system camera handles focus, torch and zoom.",
+  },
+  {
+    n: "02",
+    title: "Scan the box",
+    body: "The barcode is checked against the Bambu catalog.",
+  },
+  {
+    n: "03",
+    title: "Spool added",
+    body: "The roll is linked to the filament and ready to load.",
   },
 ];
 
@@ -146,7 +158,6 @@ export default function HomePage() {
             height={1000}
           />
         </figure>
-
       </section>
 
       <section className="fp-jobs" id="jobs">
@@ -176,7 +187,7 @@ export default function HomePage() {
                     <span>{job.n}</span>
                     <h3>{job.title}</h3>
                   </div>
-                  <div className={`fp-job__shot${job.n === "06" ? " fp-job__shot--phone" : ""}`}>
+                  <div className="fp-job__shot">
                     <img src={job.src} alt={job.alt} width={1600} height={1000} />
                   </div>
                   <p>{job.line}</p>
@@ -213,6 +224,39 @@ export default function HomePage() {
             <dd>No analytics, no telemetry, no third-party tracking.</dd>
           </div>
         </dl>
+      </section>
+
+      <section className="fp-phones" id="app">
+        <div className="fp-phones__copy">
+          <h2 className="fp-h2">
+            Scan the box.
+            <br />
+            <em>The spool appears.</em>
+          </h2>
+          <p className="fp-phones__lede">
+            Point the native scanner at a Bambu box. A known barcode creates the
+            spool; an unknown one asks for the details once. The phone reads the
+            same inventory as the dashboard.
+          </p>
+          <ol className="fp-phones__steps">
+            {phoneSteps.map((step) => (
+              <li key={step.n}>
+                <span>{step.n}</span>
+                <div>
+                  <strong>{step.title}</strong>
+                  <p>{step.body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="fp-phones__note">
+            Native iOS and Android app, connected to the same dashboard.
+          </p>
+        </div>
+
+        <div className="fp-phones__deck">
+          <NativePhones />
+        </div>
       </section>
 
       <section className="fp-install" id="install">

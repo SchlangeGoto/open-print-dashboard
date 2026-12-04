@@ -84,7 +84,7 @@
 
 .host-plans {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin-top: clamp(40px, 7vh, 64px);
 }
@@ -170,6 +170,35 @@
   background: var(--fp-muted-2);
 }
 
+.host-plan__price {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+  margin: 18px 0 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--fp-rule);
+}
+
+.host-plan__price span {
+  color: var(--fp-ink);
+  font-family: var(--font-anybody), ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(2rem, 3.4vw, 2.6rem);
+  font-variation-settings: "wdth" 100;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.host-plan__price small {
+  color: var(--fp-muted-2);
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+
+.host-plan--active .host-plan__price span {
+  color: var(--fp-emerald);
+}
+
 .host-plan__action {
   margin-top: auto;
   padding-top: 26px;
@@ -188,12 +217,6 @@
 
 .host-plan__link:hover {
   color: var(--fp-ink);
-}
-
-.host-plan__later {
-  margin: 0;
-  color: var(--fp-muted-2);
-  font-size: 0.82rem;
 }
 
 .host-note {

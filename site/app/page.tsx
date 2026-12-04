@@ -102,11 +102,6 @@ export default function HomePage() {
         <span className="strand-anchor strand-anchor--hero-3" data-strand data-strand-hero aria-hidden="true" />
         <span className="strand-anchor strand-anchor--hero-4" data-strand data-strand-hero aria-hidden="true" />
 
-        <p className="fp-kicker">
-          <span className="fp-kicker__dot" aria-hidden="true" />
-          Self-hosted / Bambu Lab
-        </p>
-
         <h1 className="fp-title">
           <span>Every print.</span>
           <span>Every spool.</span>
@@ -132,10 +127,6 @@ export default function HomePage() {
               Install it yourself
             </Link>
           </div>
-          <p className="fp-facts">
-            Docker <i aria-hidden="true">·</i> X1 / P1 / A1{" "}
-            <i aria-hidden="true">·</i> AGPL-3.0
-          </p>
         </div>
 
         <figure className="fp-hero__detail" aria-hidden="true">
@@ -154,38 +145,18 @@ export default function HomePage() {
             width={1600}
             height={1000}
           />
-          <figcaption>
-            <span>The dashboard, demo data.</span>
-            <span className="fp-hero__shot-tag">Live demo</span>
-          </figcaption>
         </figure>
-
-        <div className="fp-hero__readout" aria-hidden="true">
-          <span>PLA</span>
-          <span>1.75 mm</span>
-          <span>0.4 nozzle</span>
-          <span className="fp-hero__readout-live">
-            <i /> printing
-          </span>
-        </div>
 
       </section>
 
       <section className="fp-jobs" id="jobs">
         <div className="fp-jobs__pin">
           <header className="fp-jobs__head">
-            <p className="fp-kicker">
-              <span className="fp-kicker__dot" aria-hidden="true" />
-              One dashboard / six jobs
-            </p>
             <h2 className="fp-h2">
               The whole workshop,
               <br />
               on one <em>surface.</em>
             </h2>
-            <p className="fp-jobs__hint" aria-hidden="true">
-              Scroll <span>→</span>
-            </p>
             <div className="fp-jobs__meter" aria-hidden="true">
               <span />
             </div>
@@ -212,10 +183,6 @@ export default function HomePage() {
 
       <section className="fp-statement" id="features">
         <span className="strand-anchor strand-anchor--statement" data-strand aria-hidden="true" />
-        <p className="fp-kicker">
-          <span className="fp-kicker__dot" aria-hidden="true" />
-          Your hardware
-        </p>
         <h2 className="fp-h2 fp-h2--wide">
           Your prints. Your filament.
           <br />
@@ -245,10 +212,6 @@ export default function HomePage() {
       <section className="fp-install" id="install">
         <span className="strand-anchor strand-anchor--install" data-strand aria-hidden="true" />
         <div className="fp-install__copy">
-          <p className="fp-kicker">
-            <span className="fp-kicker__dot" aria-hidden="true" />
-            Install
-          </p>
           <h2 className="fp-h2">
             One stack.
             <br />
@@ -320,7 +283,7 @@ export default function HomePage() {
       </section>
 
       <section className="fp-faq">
-        <h2 className="fp-kicker">Before you install</h2>
+        <h2 className="fp-faq__title">Before you install</h2>
         <div className="fp-faq__list">
           {faqs.map((faq) => (
             <details key={faq.q}>

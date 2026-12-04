@@ -11,6 +11,7 @@ import { DEMO_URL, DOCS_URL, GITHUB_URL } from "@/lib/site";
 const links = [
   { href: "/#features", label: "Features" },
   { href: "/install/", label: "Install" },
+  { href: "/hosting/", label: "Hosting" },
   { href: DOCS_URL, label: "Docs", external: true },
   { href: GITHUB_URL, label: "GitHub", external: true },
 ];

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 
 import { Logo } from "@/components/Logo";
@@ -10,15 +11,31 @@ import { DEMO_URL, DOCS_URL, GITHUB_URL } from "@/lib/site";
 const links = [
   { href: "/#features", label: "Features" },
   { href: "/install/", label: "Install" },
+  { href: "/hosting/", label: "Hosting" },
   { href: DOCS_URL, label: "Docs", external: true },
   { href: GITHUB_URL, label: "GitHub", external: true },
 ];
 
 export function SiteNav() {
   const [open, setOpen] = useState(false);
+  const [lifted, setLifted] = useState(false);
+  const pathname = usePathname();
+  const home = pathname === "/";
+
+  useEffect(() => {
+    if (!home) return;
+    const onScroll = () => setLifted(window.scrollY > 24);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [home]);
+
+  const shell = home
+    ? `fp-nav${lifted ? " fp-nav--lifted" : ""}`
+    : "sticky top-0 z-50 border-b border-[var(--color-rule)] bg-[var(--color-paper)]";
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[var(--color-rule)] bg-[var(--color-paper)]">
+    <header className={shell}>
       <div className="container-page flex h-16 items-center justify-between gap-6">
         <Logo />
 

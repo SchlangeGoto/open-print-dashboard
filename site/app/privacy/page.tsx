@@ -91,7 +91,14 @@ export default function PrivacyPage() {
               A small managed beta exists for people who want the dashboard
               without running a server. It has its own privacy policy covering
               billing, hosting and data processing, and a one-click export so
-              you can move back to self-hosting.
+              you can move back to self-hosting.{" "}
+              <Link
+                href="/hosting/"
+                className="text-[var(--color-ink)] underline decoration-[var(--color-rule)] underline-offset-4 hover:decoration-[var(--color-rule-strong)]"
+              >
+                See the hosted beta
+              </Link>
+              .
             </p>
           </section>
 

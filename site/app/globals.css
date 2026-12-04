@@ -6,6 +6,7 @@
 /* Hallmark · hero-review: in-thread · 2 findings · 2 resolved */
 /* Hallmark · finish-review: subagent · 7 findings · 6 resolved 1 partial · gap: 375px code block wraps the clone URL; Copy preserves the original */
 @import "tailwindcss";
+@import "./filament.css";
 
 @theme inline {
   --font-sans: var(--font-geist-sans);

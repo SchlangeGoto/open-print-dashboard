@@ -12,4 +12,7 @@ export const DEMO_URL =
 export const HOSTED_URL =
   process.env.NEXT_PUBLIC_HOSTED_URL ?? "https://cloud.openprintdash.app";
 
+export const HOSTING_BETA_MAILTO =
+  "mailto:kazimir@kkazi.dev?subject=OpenPrintDash%20hosting%20beta";
+
 export const PRINTERS = ["X1", "P1", "A1"] as const;

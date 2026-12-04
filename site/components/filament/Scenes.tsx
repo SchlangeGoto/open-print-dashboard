@@ -17,9 +17,15 @@ export function Scenes() {
       gsap
         .timeline({ defaults: { ease: "power3.out" } })
         .from(".fp-nav", { y: -14, opacity: 0, duration: 0.6 }, 0)
-        .from(
+        .fromTo(
           ".fp-title span",
-          { clipPath: "inset(100% 0 0 0)", y: 26, duration: 1.05, stagger: 0.1 },
+          { clipPath: "inset(130% -30% -30% -30%)", y: 26 },
+          {
+            clipPath: "inset(-30% -30% -30% -30%)",
+            y: 0,
+            duration: 1.05,
+            stagger: 0.1,
+          },
           0.2
         )
         .from(".fp-hero__shot", { y: 54, opacity: 0, duration: 1.15 }, 0.45)

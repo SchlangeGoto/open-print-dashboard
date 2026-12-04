@@ -1,5 +1,6 @@
 import fcntl
 import os
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -166,3 +167,94 @@ def test_update_endpoints_require_a_superuser(
         headers=normal_user_token_headers,
     )
     assert response.status_code == 403
+
+
+def test_update_status_marks_a_silent_updater_stale(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(settings, "APP_VERSION", "1.2.3")
+    monkeypatch.setattr(settings, "UPDATER_DIR", tmp_path)
+    monkeypatch.setattr(system, "_latest_release", lambda: ("1.3.0", None))
+    (tmp_path / "ready").touch()
+    (tmp_path / "status").write_text("state=running\ntag=1.3.0\n")
+    heartbeat = tmp_path / "heartbeat"
+    heartbeat.touch()
+    stale = time.time() - 300
+    os.utime(heartbeat, (stale, stale))
+
+    response = client.get(
+        f"{settings.API_V1_STR}/system/update", headers=superuser_token_headers
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["state"] == "stale"
+    assert data["updater_available"] is False
+
+
+def test_update_status_without_a_sidecar_is_unavailable(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(settings, "APP_VERSION", "1.2.3")
+    monkeypatch.setattr(settings, "UPDATER_DIR", tmp_path)
+    monkeypatch.setattr(system, "_latest_release", lambda: ("1.3.0", None))
+
+    response = client.get(
+        f"{settings.API_V1_STR}/system/update", headers=superuser_token_headers
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["state"] == "unavailable"
+    assert data["updater_available"] is False
+
+
+def test_update_request_rejects_a_downgrade(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(settings, "UPDATER_DIR", tmp_path)
+    monkeypatch.setattr(settings, "APP_VERSION", "1.2.3")
+    (tmp_path / "request").mkdir()
+    (tmp_path / "ready").touch()
+    (tmp_path / "heartbeat").touch()
+    (tmp_path / "status").write_text("state=idle\n")
+
+    response = client.post(
+        f"{settings.API_V1_STR}/system/update",
+        headers=superuser_token_headers,
+        json={"tag": "v1.1.0"},
+    )
+    assert response.status_code == 409
+    assert not (tmp_path / "request" / "request").exists()
+
+
+def test_update_request_allows_the_running_version(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    # Re-running the current tag repairs a broken container and must stay
+    # allowed; only a lower version is a downgrade.
+    monkeypatch.setattr(settings, "UPDATER_DIR", tmp_path)
+    monkeypatch.setattr(settings, "APP_VERSION", "1.2.3")
+    monkeypatch.setattr(system, "_latest_release", lambda: ("1.2.3", None))
+    (tmp_path / "request").mkdir()
+    (tmp_path / "ready").touch()
+    (tmp_path / "heartbeat").touch()
+    (tmp_path / "status").write_text("state=idle\n")
+
+    response = client.post(
+        f"{settings.API_V1_STR}/system/update",
+        headers=superuser_token_headers,
+        json={"tag": "1.2.3"},
+    )
+    assert response.status_code == 200, response.text
+    assert (tmp_path / "request" / "request").read_text().strip() == "1.2.3"

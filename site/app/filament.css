@@ -892,6 +892,7 @@
   .fp-jobs__viewport {
     overflow-x: auto;
     scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--fp-gutter);
     scrollbar-width: none;
   }
 
@@ -958,6 +959,12 @@
 
   .fp-finale {
     margin-top: 40px;
+  }
+}
+
+@media (max-width: 380px) {
+  .fp-title {
+    font-size: clamp(2rem, 11.4vw, 3rem);
   }
 }
 

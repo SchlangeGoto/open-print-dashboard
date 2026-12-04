@@ -1,0 +1,36 @@
+name: Test Installer
+
+on:
+  pull_request:
+    paths:
+      - "install.sh"
+      - "scripts/test-install.sh"
+      - "updater/**"
+      - "compose.ghcr.yml"
+      - "deploy/Caddyfile"
+      - "docs/INSTALL.md"
+      - ".github/workflows/test-install.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check shell syntax
+        run: |
+          bash -n install.sh
+          sh -n updater/update.sh
+
+      - name: Run installer regression tests
+        run: bash scripts/test-install.sh

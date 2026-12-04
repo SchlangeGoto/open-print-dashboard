@@ -150,6 +150,12 @@ export default function HomePage() {
       </section>
 
       <section className="fp-jobs" id="jobs">
+        <svg className="strand strand--window" aria-hidden="true" focusable="false">
+          <path className="strand__shadow" />
+          <path className="strand__line" />
+          <path className="strand__core" />
+        </svg>
+
         <div className="fp-jobs__pin">
           <header className="fp-jobs__head">
             <h2 className="fp-h2">

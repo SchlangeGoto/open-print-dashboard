@@ -38,55 +38,68 @@ export function Filament() {
     const line = svg.querySelector<SVGPathElement>(".strand__line");
     const shadow = svg.querySelector<SVGPathElement>(".strand__shadow");
     const core = svg.querySelector<SVGPathElement>(".strand__core");
-    const tip = svg.querySelector<SVGGElement>(".strand__tip");
-    if (!line || !shadow || !core || !tip) return;
+    if (!line || !shadow || !core) return;
+
+    const windowSvg = main.querySelector<SVGSVGElement>(".strand--window");
+    const windowPaths = windowSvg
+      ? [
+          windowSvg.querySelector<SVGPathElement>(".strand__line"),
+          windowSvg.querySelector<SVGPathElement>(".strand__shadow"),
+          windowSvg.querySelector<SVGPathElement>(".strand__core"),
+        ].filter((el): el is SVGPathElement => el !== null)
+      : [];
+    const windowSection = main.querySelector<HTMLElement>(".fp-jobs");
+    const statementSection = main.querySelector<HTMLElement>(".fp-statement");
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const mobile = window.matchMedia("(max-width: 860px)").matches;
 
     if (reduce || mobile) {
       svg.style.display = "none";
+      if (windowSvg) windowSvg.style.display = "none";
       return;
     }
 
     let length = 0;
     let introLength = 0;
+    let windowLength = 0;
+    let windowStartY = 0;
+    let windowSpan = 0;
     let frame = 0;
     const state = { p: 0 };
     const intro = { p: 0 };
 
     const draw = () => {
-      const introduced = introLength > 0 && length > 0 ? (intro.p * introLength) / length : 0;
-      const value = Math.max(state.p, introduced);
-      const shown = Math.max(0, Math.min(1, value));
-
       if (length <= 0) return;
+
+      // The intro tween draws the hero segment. Scrolling then extends the
+      // line immediately from there instead of waiting for the page progress
+      // to catch up with the already drawn part.
+      const base = introLength > 0 ? introLength / length : 0;
+      const target = base + state.p * (1 - base);
+      const shown = Math.max(0, Math.min(1, intro.p * target));
       const offset = length * (1 - shown);
-      line.style.strokeDasharray = `${length} ${length}`;
-      line.style.strokeDashoffset = String(offset);
-      shadow.style.strokeDasharray = `${length} ${length}`;
-      shadow.style.strokeDashoffset = String(offset);
-      core.style.strokeDasharray = `${length} ${length}`;
-      core.style.strokeDashoffset = String(offset);
 
-      const at = length * shown;
-      const visible = shown > 0.001 && shown < 0.999;
-      tip.style.opacity = visible ? "1" : "0";
-      if (!visible) return;
+      const apply = (el: SVGPathElement | null, total: number, dash: number) => {
+        if (!el) return;
+        el.style.strokeDasharray = `${total} ${total}`;
+        el.style.strokeDashoffset = String(dash);
+      };
 
-      const point = line.getPointAtLength(at);
-      const ahead = line.getPointAtLength(Math.min(length, at + 2));
-      const angle = (Math.atan2(ahead.y - point.y, ahead.x - point.x) * 180) / Math.PI;
-      tip.setAttribute(
-        "transform",
-        `translate(${point.x.toFixed(2)} ${point.y.toFixed(2)}) rotate(${angle.toFixed(2)})`
-      );
+      apply(line, length, offset);
+      apply(shadow, length, offset);
+      apply(core, length, offset);
+
+      if (windowLength > 0 && windowSpan > 0) {
+        const tip = line.getPointAtLength(length * shown);
+        const f = Math.max(0, Math.min(1, (tip.y - windowStartY) / windowSpan));
+        const windowOffset = windowLength * (1 - f);
+        windowPaths.forEach((el) => apply(el, windowLength, windowOffset));
+      }
     };
 
     const build = () => {
       const box = main.getBoundingClientRect();
-      const width = main.clientWidth;
-      const height = main.scrollHeight;
 
       const anchors = Array.from(
         main.querySelectorAll<HTMLElement>("[data-strand]")
@@ -114,6 +127,55 @@ export function Filament() {
       core.setAttribute("d", d);
 
       length = line.getTotalLength();
+
+      // The pinned jobs section hides the strand, so its crossing is drawn by a
+      // separate copy inside the section. The copy is shaped locally so it can
+      // stay put while the section is pinned; its ends inherit the main line's
+      // position and tangent at the section's top edge and the statement's top
+      // edge, so both joins are seamless.
+      if (windowSvg && windowSection && statementSection && windowPaths.length === 3) {
+        const holder = windowSection.parentElement?.classList.contains("pin-spacer")
+          ? windowSection.parentElement
+          : windowSection;
+        const holderRect = holder.getBoundingClientRect();
+        const statementRect = statementSection.getBoundingClientRect();
+        const windowHeight = windowSvg.getBoundingClientRect().height;
+
+        const pointAtY = (targetY: number) => {
+          let lo = 0;
+          let hi = length;
+          for (let i = 0; i < 24; i += 1) {
+            const mid = (lo + hi) / 2;
+            if (line.getPointAtLength(mid).y < targetY) lo = mid;
+            else hi = mid;
+          }
+          const at = (lo + hi) / 2;
+          const p = line.getPointAtLength(at);
+          const ahead = line.getPointAtLength(Math.min(length, at + 1));
+          const dx = ahead.x - p.x;
+          const dy = ahead.y - p.y;
+          const m = Math.hypot(dx, dy) || 1;
+          return { x: p.x, tx: dx / m, ty: dy / m };
+        };
+
+        windowStartY = holderRect.top - box.top;
+        const endY = statementRect.top - box.top;
+        windowSpan = endY - windowStartY;
+
+        const start = pointAtY(windowStartY);
+        const end = pointAtY(endY);
+        const k = windowHeight * 0.45;
+        const windowD = [
+          `M ${start.x.toFixed(1)} 0`,
+          `C ${(start.x + start.tx * k).toFixed(1)} ${(start.ty * k).toFixed(1)}`,
+          `${(end.x - end.tx * k).toFixed(1)} ${(windowHeight - end.ty * k).toFixed(1)}`,
+          `${end.x.toFixed(1)} ${windowHeight.toFixed(1)}`,
+        ].join(" ");
+
+        windowPaths.forEach((el) => el.setAttribute("d", windowD));
+        windowLength = windowPaths[0].getTotalLength();
+      }
+
       draw();
     };
 
@@ -168,11 +230,6 @@ export function Filament() {
       <path className="strand__shadow" />
       <path className="strand__line" />
       <path className="strand__core" />
-      <g className="strand__tip">
-        <path className="strand__nozzle" d="M -14 -6 L -2 -3 L 0 0 L -2 3 L -14 6 Z" />
-        <circle className="strand__bead" r="4.2" />
-        <circle className="strand__bead-core" r="1.5" />
-      </g>
     </svg>
   );
 }

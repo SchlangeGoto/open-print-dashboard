@@ -93,23 +93,12 @@
   opacity: 0.75;
 }
 
-.strand__tip {
-  opacity: 0;
-}
-
-.strand__nozzle {
-  fill: #b9c7bf;
-  stroke: #39443d;
-  stroke-width: 0.5;
-}
-
-.strand__bead {
-  fill: var(--fp-emerald);
-  filter: drop-shadow(0 0 6px rgb(33 209 134 / 80%));
-}
-
-.strand__bead-core {
-  fill: #f2fff8;
+/* A local copy of the strand inside the pinned jobs section. It stays fixed
+   while the section is pinned and its ends follow the main line. */
+.strand--window {
+  z-index: 0;
+  overflow: hidden;
+  opacity: 0.18;
 }
 
 /* ---------- shared bits ---------- */
@@ -303,6 +292,8 @@
 }
 
 .fp-jobs__pin {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -395,7 +386,9 @@
 .fp-job__shot--phone {
   display: flex;
   justify-content: center;
-  background: radial-gradient(60% 80% at 50% 50%, rgb(33 209 134 / 9%), transparent 70%);
+  background:
+    radial-gradient(60% 80% at 50% 50%, rgb(33 209 134 / 9%), transparent 70%),
+    #0b0f0c;
 }
 
 .fp-job__shot--phone img {

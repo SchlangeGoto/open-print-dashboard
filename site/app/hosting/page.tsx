@@ -12,35 +12,38 @@ import "./hosting.css";
 export const metadata: Metadata = {
   title: "Managed hosting",
   description:
-    "OpenPrintDash managed hosting is in beta. A managed dashboard without Docker, a database or update chores, while self-hosting stays free.",
+    "Managed hosting for OpenPrintDash: €2.90 a month for one workspace with up to two printers, while self-hosting stays free.",
 };
 
 const plans = [
   {
-    name: "Beta",
-    status: "By invitation",
-    body: "A managed OpenPrintDash instance for the first testers.",
+    name: "Hosted",
+    status: "Launch plan",
+    price: "€2.90",
+    period: "per month",
+    body: "The full dashboard, hosted and updated for you. One workspace, up to two printers.",
     details: [
-      "The same dashboard and data model",
-      "The server, database and updates handled for you",
-      "A direct feedback line while the beta is small",
-      "Limited seats",
+      "One workspace, up to 2 printers",
+      "Unlimited spools, filament and print history",
+      "Server, database and updates handled for you",
+      "Export your data whenever you want",
     ],
     active: true,
+    action: "beta",
   },
   {
-    name: "Standard",
-    status: "After beta",
-    body: "The regular managed plan once the beta settles.",
-    details: ["Details to be announced", "Pricing to be announced"],
+    name: "Self-hosted",
+    status: "Free",
+    price: "€0",
+    period: "open source",
+    body: "Run the same dashboard on your own hardware. It stays AGPL-3.0.",
+    details: [
+      "Docker Compose, about five minutes",
+      "Your data never leaves your server",
+      "Install guide, updates and backups documented",
+    ],
     active: false,
-  },
-  {
-    name: "Team",
-    status: "Later",
-    body: "For shared setups and small print farms.",
-    details: ["Details to be announced", "Pricing to be announced"],
-    active: false,
+    action: "install",
   },
 ];
 
@@ -68,8 +71,8 @@ const faqs = [
     a: "No. Self-hosting is the default, stays free, and remains AGPL-3.0. The hosted beta is for people who would rather not run a server.",
   },
   {
-    q: "How much will it cost?",
-    a: "Pricing is not decided yet. It will be published before the beta starts billing, and the beta is for testing the hosted setup, not a hidden subscription.",
+    q: "How much does it cost?",
+    a: "€2.90 a month for one workspace with up to two printers, including VAT. Beta seats are invitation-only; billing starts when the beta ends. Self-hosting stays free.",
   },
   {
     q: "What happens after I register?",
@@ -119,9 +122,8 @@ export default function HostingPage() {
             </a>
           </div>
           <p className="host-meta">
-            Beta seats are limited. Pricing is published before billing starts.
-            You can{" "}
-            <Link href="/install/">keep self-hosting</Link>.
+            €2.90 a month once billing starts. Beta seats are invitation-only.
+            You can <Link href="/install/">keep self-hosting</Link> instead.
           </p>
         </header>
 
@@ -136,6 +138,10 @@ export default function HostingPage() {
                 <span className="host-plan__status">{plan.status}</span>
               </div>
               <p className="host-plan__body">{plan.body}</p>
+              <p className="host-plan__price">
+                <span>{plan.price}</span>
+                <small>{plan.period}</small>
+              </p>
               <ul className="host-plan__list">
                 {plan.details.map((detail) => (
                   <li key={detail}>
@@ -153,13 +159,16 @@ export default function HostingPage() {
                 ))}
               </ul>
               <div className="host-plan__action">
-                {plan.active ? (
+                {plan.action === "beta" ? (
                   <a className="host-plan__link" href={HOSTING_BETA_MAILTO}>
-                    Register interest
+                    Register beta interest
                     <span aria-hidden="true">→</span>
                   </a>
                 ) : (
-                  <p className="host-plan__later">Details after the beta.</p>
+                  <Link className="host-plan__link" href="/install/">
+                    Install it yourself
+                    <span aria-hidden="true">→</span>
+                  </Link>
                 )}
               </div>
             </article>
@@ -167,9 +176,9 @@ export default function HostingPage() {
         </section>
 
         <p className="host-note">
-          Only the beta is open today. Standard and Team are placeholders while
-          the hosted product is being shaped; pricing will be published after
-          the beta.
+          €2.90 a month, incl. VAT, for one workspace with up to two printers.
+          Beta seats are invitation-only and are not billed while the beta runs.
+          Self-hosting stays free, today and after.
         </p>
 
         <section className="host-section">

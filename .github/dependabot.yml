@@ -26,7 +26,12 @@ updates:
     # fails as soon as they drift. Dependabot cannot know the SDK's version
     # map, so it opens PRs that are unmergeable by construction. These are
     # bumped together with the SDK via `npx expo install --fix` instead.
+    # eslint 10 is not supported yet: eslint-config-expo pins
+    # eslint-plugin-react, whose ESLint 10 compatibility fix is still open
+    # upstream (jsx-eslint/eslint-plugin-react#4022). Keep patch/minor updates.
     ignore:
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "expo"
       - dependency-name: "expo-*"
       - dependency-name: "@expo/*"
@@ -62,6 +67,12 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    groups:
+      # GitHub refuses to run a workflow whose codeql-action steps use
+      # different versions, so these must land as one PR.
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
 
   - package-ecosystem: "docker-compose"
     # Dependabot only reads standard filenames (compose.yml /

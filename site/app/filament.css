@@ -456,9 +456,11 @@
 
 /* ---------- native app ---------- */
 
+/* Kept beneath the filament (z-index 1) so the strand crosses the app deck
+   instead of disappearing behind the band. */
 .fp-phones {
   position: relative;
-  z-index: 2;
+  z-index: 0;
   display: grid;
   grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
   align-items: center;

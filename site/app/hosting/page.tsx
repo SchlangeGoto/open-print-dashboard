@@ -12,7 +12,7 @@ import "./hosting.css";
 export const metadata: Metadata = {
   title: "Managed hosting",
   description:
-    "Managed hosting for OpenPrintDash: €2.90 a month for one workspace with up to two printers, while self-hosting stays free.",
+    "Managed hosting for OpenPrintDash: €2.90 a month for one workspace with one printer, while self-hosting stays free.",
 };
 
 const plans = [
@@ -21,9 +21,9 @@ const plans = [
     status: "Launch plan",
     price: "€2.90",
     period: "per month",
-    body: "The full dashboard, hosted and updated for you. One workspace, up to two printers.",
+    body: "The full dashboard, hosted and updated for you. One workspace, one printer.",
     details: [
-      "One workspace, up to 2 printers",
+      "One workspace, one printer",
       "Unlimited spools, filament and print history",
       "Server, database and updates handled for you",
       "Export your data whenever you want",
@@ -72,7 +72,7 @@ const faqs = [
   },
   {
     q: "How much does it cost?",
-    a: "€2.90 a month for one workspace with up to two printers, including VAT. Beta seats are invitation-only; billing starts when the beta ends. Self-hosting stays free.",
+    a: "€2.90 a month for one workspace with one printer, including VAT. Beta seats are invitation-only; billing starts when the beta ends. Self-hosting stays free.",
   },
   {
     q: "What happens after I register?",
@@ -176,7 +176,7 @@ export default function HostingPage() {
         </section>
 
         <p className="host-note">
-          €2.90 a month, incl. VAT, for one workspace with up to two printers.
+          €2.90 a month, incl. VAT, for one workspace with one printer.
           Beta seats are invitation-only and are not billed while the beta runs.
           Self-hosting stays free, today and after.
         </p>

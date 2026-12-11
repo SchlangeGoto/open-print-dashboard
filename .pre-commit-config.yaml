@@ -20,3 +20,12 @@ repos:
       - id: ruff-format
         args: ["--config", "backend/pyproject.toml"]
         files: ^backend/app/.*\.py$
+
+  # install.sh and updater/update.sh run as root and can rewrite the live stack,
+  # so they get the same treatment as application code. actionlint's shellcheck
+  # option only covers inline shell inside workflows.
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        files: ^(install\.sh|updater/update\.sh|backend/docker-entrypoint\.sh)$

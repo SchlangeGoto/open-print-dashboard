@@ -20,7 +20,10 @@ The install directory (`--dir`, default `/opt/openprintdashboard`), project
 name (`--project-name`, default: derived from the install directory) and release tag
 (`--tag vX.Y.Z`, default: latest GitHub release) are optional flags. Adding
 `--force` reuses the existing secrets and admin values when updating an install
-in place. Changing `FIRST_SUPERUSER_PASSWORD` only affects the initial account
+in place. It also keeps every setting it does not manage, so SMTP, the Bambu
+Cloud MQTT host, token lifetimes and bind overrides survive a re-run. Only the
+installer's own keys (`IMAGE_TAG`, `APP_VERSION`, `DOMAIN`, `COMPOSE_PROFILES`,
+the proxy mode and binds) are rewritten. Changing `FIRST_SUPERUSER_PASSWORD` only affects the initial account
 creation; an account that already exists is changed in the app's account
 settings, not by the env file.
 

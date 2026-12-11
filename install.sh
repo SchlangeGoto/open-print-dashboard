@@ -111,7 +111,7 @@ VERSION="${TAG#v}"
 printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || \
   die "Release tag must be vX.Y.Z"
 case "$INSTALL_DIR" in
-  *"'"*|*'"'*|*'$'*|*'`'*|*'\'*|*[[:cntrl:]]*) die "Install directory contains unsupported characters" ;;
+  *"'"*|*'"'*|*'$'*|*'`'*|*\\*|*[[:cntrl:]]*) die "Install directory contains unsupported characters" ;;
 esac
 mkdir -p "$INSTALL_DIR/deploy" 2>/dev/null || die "Cannot create $INSTALL_DIR (use sudo or --dir)"
 [ -w "$INSTALL_DIR" ] || die "$INSTALL_DIR is not writable (use sudo or --dir)"
@@ -139,7 +139,7 @@ printf '%s' "$PROJECT_NAME" | grep -Eq '^[a-z0-9][a-z0-9_-]*$' || \
 
 validate_safe() {
   case "$1" in
-    *"'"*|*'"'*|*'$'*|*'`'*|*'\'*|*[[:cntrl:]]*)
+    *"'"*|*'"'*|*'$'*|*'`'*|*\\*|*[[:cntrl:]]*)
       die "$2 contains characters that cannot be stored safely in .env (quote, dollar, backtick or backslash)"
       ;;
   esac
@@ -241,7 +241,14 @@ read_env() {
 }
 
 if [ "$EXISTING_ENV" = 1 ]; then
-  cp .env ".env.bak.$(date +%s)"
+  env_backup=".env.bak.$(date +%s)"
+  cp .env "$env_backup"
+  chmod 600 "$env_backup"
+  # Keep only the two newest snapshots so repeated --force runs do not pile up
+  # full copies of the secrets file.
+  { ls -1t .env.bak.* 2>/dev/null || true; } | tail -n +3 | while read -r old_backup; do
+    rm -f "$old_backup"
+  done
   POSTGRES_USER=$(read_env POSTGRES_USER)
   POSTGRES_DB=$(read_env POSTGRES_DB)
   POSTGRES_PASSWORD=$(read_env POSTGRES_PASSWORD)
@@ -271,12 +278,17 @@ if [ "$EXISTING_ENV" = 1 ]; then
     die "Cannot change the Compose project name on an existing install; its volumes live under $existing_project"
   fi
   PROJECT_NAME=$existing_project
-  if [ -n "$ADMIN_EMAIL" ] || [ -n "$ADMIN_PASSWORD" ]; then
+  if [ -n "$ADMIN_EMAIL" ]; then
     printf '%s' "$ADMIN_EMAIL" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' || \
       die "Admin email is invalid; fix .env or pass a valid --admin-email"
+    validate_safe "$ADMIN_EMAIL" "Admin email"
+  fi
+  # An empty FIRST_SUPERUSER_PASSWORD is a supported state: the first account is
+  # then created through the setup wizard, and the backend ignores the setting.
+  # Only validate a password that is actually set.
+  if [ -n "$ADMIN_PASSWORD" ]; then
     [ ${#ADMIN_PASSWORD} -ge 8 ] || \
       die "Admin password is invalid; fix FIRST_SUPERUSER_PASSWORD in .env or pass --admin-password"
-    validate_safe "$ADMIN_EMAIL" "Admin email"
     validate_safe "$ADMIN_PASSWORD" "Admin password"
   fi
   yellow "Reusing the existing secrets; admin values not overridden are kept."
@@ -295,8 +307,19 @@ fi
 FRONTEND_HOST="http://localhost:${APP_PORT}"
 [ -n "$DOMAIN" ] && FRONTEND_HOST="https://${DOMAIN}"
 
-umask 077
-{
+# Keys this installer owns. On an existing install everything else in .env is
+# operator configuration - SMTP, the Bambu Cloud MQTT host, token lifetimes,
+# bind overrides - and must survive --force. Rewriting the file from a fixed
+# list silently dropped them, which broke password-reset mail and Chinese
+# Bambu Cloud accounts without any warning.
+MANAGED_KEYS=(
+  PROJECT_NAME COMPOSE_PROJECT_NAME DOMAIN IMAGE_PREFIX IMAGE_TAG APP_VERSION
+  POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB SECRET_KEY BAMBU_CREDENTIALS_KEY
+  FIRST_SUPERUSER FIRST_SUPERUSER_PASSWORD FRONTEND_HOST OPD_PROXY_MODE
+  COMPOSE_PROFILES APP_BIND APP_PORT API_BIND API_PORT
+)
+
+managed_env() {
   printf 'PROJECT_NAME=OpenPrintDash\n'
   printf 'COMPOSE_PROJECT_NAME=%s\n' "$(env_quote "$PROJECT_NAME")"
   printf 'DOMAIN=%s\n' "$(env_quote "$DOMAIN")"
@@ -317,7 +340,23 @@ umask 077
     printf 'APP_BIND=%s\nAPP_PORT=%s\nAPI_BIND=%s\nAPI_PORT=%s\n' \
       "$(env_quote "$BIND_ADDR")" "$APP_PORT" "$(env_quote "$BIND_ADDR")" "$API_PORT"
   fi
-} > .env
+}
+
+umask 077
+if [ "$EXISTING_ENV" = 1 ]; then
+  managed_pattern=$(printf '%s|' "${MANAGED_KEYS[@]}")
+  managed_pattern=${managed_pattern%|}
+  # Drop the keys this run sets, keep every other line verbatim (including
+  # comments and blank lines), then append the managed values. Order in .env
+  # does not matter to Compose.
+  retained=$(mktemp)
+  grep -vE "^(${managed_pattern})=" .env > "$retained" || true
+  managed_env > .env
+  cat "$retained" >> .env
+  rm -f "$retained"
+else
+  managed_env > .env
+fi
 chmod 600 .env
 umask 022
 

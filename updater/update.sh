@@ -28,6 +28,10 @@ ENV_FILE="$PROJECT_DIR/.env"
 PRIVATE_DIR="${UPDATER_PRIVATE_DIR:-/private}"
 ENV_BACKUP="$PRIVATE_DIR/env.backup"
 JOURNAL_FILE="$PRIVATE_DIR/journal"
+COMPOSE_FILE="$PROJECT_DIR/compose.ghcr.yml"
+COMPOSE_BACKUP="$PRIVATE_DIR/compose.backup"
+REPO="${UPDATER_REPO:-SchlangeGoto/open-print-dashboard}"
+REFRESH_CONFIG="${UPDATER_REFRESH_CONFIG:-1}"
 
 mkdir -p "$DATA_DIR" "$REQUEST_DIR" "$PRIVATE_DIR"
 chmod 0700 "$PRIVATE_DIR"
@@ -37,6 +41,9 @@ chown -R "$READ_GID:$READ_GID" "$REQUEST_DIR" 2>/dev/null || true
 chmod 0700 "$REQUEST_DIR"
 rm -rf "$LOCK_DIR"
 rm -rf "$DATA_DIR"/.pre-update-*.sql "$REQUEST_DIR"/.request.*
+# A staged Compose file only exists while an update is handing over; one
+# left here belongs to an update that aborted before it was installed.
+rm -f "$PROJECT_DIR"/.compose.ghcr.yml.*
 # Keep the heartbeat fresh while a pull, dump or health loop blocks the main
 # loop; the backend treats a stale heartbeat as "updater not responding".
 ( while :; do touch "$HEARTBEAT_FILE"; sleep 5; done ) &
@@ -105,14 +112,83 @@ mark_journal_started() {
   printf 'phase=started\n' >> "$JOURNAL_FILE"
 }
 
-compose() {
+compose_file() {
+  # compose_file <file> [args...] - same flags as compose(), explicit -f.
+  file="$1"
+  shift
   if [ -f "$PROJECT_DIR/compose.override.yml" ]; then
     timeout "${UPDATER_COMPOSE_TIMEOUT:-900}" docker compose --env-file "$ENV_FILE" \
-      -f "$PROJECT_DIR/compose.ghcr.yml" \
+      -f "$file" \
       -f "$PROJECT_DIR/compose.override.yml" "$@"
   else
     timeout "${UPDATER_COMPOSE_TIMEOUT:-900}" docker compose --env-file "$ENV_FILE" \
-      -f "$PROJECT_DIR/compose.ghcr.yml" "$@"
+      -f "$file" "$@"
+  fi
+}
+
+compose() {
+  compose_file "$COMPOSE_FILE" "$@"
+}
+
+fetch_release_config() {
+  # Download and validate the Compose file for one release tag before anything
+  # on disk changes. Prints the staged path on success.
+  #
+  # The running install keeps the compose.ghcr.yml it was installed with; only
+  # IMAGE_TAG was ever updated, so a release that changed services, volumes or
+  # required variables could not be applied from the dashboard at all. Printing
+  # the same file for the target tag fixes that.
+  tag="$1"
+  if [ "$REFRESH_CONFIG" != "1" ]; then
+    return 0
+  fi
+  if ! command -v curl >/dev/null 2>&1; then
+    # Older updater images have no curl. Keep their behaviour instead of
+    # blocking every update.
+    echo "curl is not available; skipping the Compose file refresh" >&2
+    return 0
+  fi
+  base="${UPDATER_RELEASE_BASE_URL:-https://raw.githubusercontent.com/$REPO/v$tag}"
+  staged="$PROJECT_DIR/.compose.ghcr.yml.$tag"
+  if ! curl -fsSL --max-time 30 "$base/compose.ghcr.yml" -o "$staged"; then
+    rm -f "$staged"
+    return 1
+  fi
+  if [ ! -s "$staged" ]; then
+    rm -f "$staged"
+    return 1
+  fi
+  # Validate against the tag that is about to be deployed. Values in the shell
+  # environment win over --env-file, so this checks the new file with the new
+  # version even though .env has not been rewritten yet.
+  if ! IMAGE_TAG="$tag" APP_VERSION="$tag" \
+      compose_file "$staged" config -q >/dev/null 2>&1; then
+    rm -f "$staged"
+    return 1
+  fi
+  printf '%s\n' "$staged"
+}
+
+install_release_config() {
+  # Swap a validated Compose file in, keeping the previous one for rollback.
+  staged="$1"
+  [ -n "$staged" ] || return 0
+  [ -f "$staged" ] || return 0
+  if ! cp "$COMPOSE_FILE" "$COMPOSE_BACKUP"; then
+    rm -f "$staged"
+    return 1
+  fi
+  chmod 600 "$COMPOSE_BACKUP"
+  mv "$staged" "$COMPOSE_FILE" || return 1
+  printf 'compose=swapped\n' >> "$JOURNAL_FILE"
+  return 0
+}
+
+restore_release_config() {
+  # Put the Compose file back exactly as it was before the failed update.
+  if [ -f "$COMPOSE_BACKUP" ]; then
+    cp "$COMPOSE_BACKUP" "$COMPOSE_FILE" 2>/dev/null || true
+    rm -f "$COMPOSE_BACKUP"
   fi
 }
 
@@ -165,7 +241,9 @@ backup_database() {
      [ -s "$raw" ] &&
      gzip -c "$raw" > "$backup"; then
     rm -f "$raw"
-    # Keep only the two newest dumps.
+    # Keep only the two newest dumps. The names are generated here and never
+    # contain spaces, so ls is safe and busybox find has no -printf.
+    # shellcheck disable=SC2012
     ls -1t "$DATA_DIR"/pre-update-*.sql.gz 2>/dev/null | tail -n +3 | xargs -r rm -f
     printf '%s\n' "$backup"
     return 0
@@ -193,13 +271,13 @@ reconcile_interrupted() {
   fi
   if [ "$phase" = "healthy" ] && [ -n "$requested" ]; then
     write_status success "$requested" "Updated to $requested"
-    rm -f "$JOURNAL_FILE" "$ENV_BACKUP"
+    rm -f "$JOURNAL_FILE" "$ENV_BACKUP" "$COMPOSE_BACKUP"
     return 0
   fi
   if [ -z "$previous" ] || [ -z "$old_revision" ]; then
     write_status error "$requested" \
       "An update was interrupted with an unreadable journal. Check the running version and restore $backup if needed."
-    rm -f "$JOURNAL_FILE" "$ENV_BACKUP"
+    rm -f "$JOURNAL_FILE" "$ENV_BACKUP" "$COMPOSE_BACKUP"
     return 0
   fi
 
@@ -219,7 +297,7 @@ reconcile_interrupted() {
       if wait_for_url "$HEALTH_URL" "$RECOVERY_ATTEMPTS" >/dev/null 2>&1 &&
          wait_for_url "$FRONTEND_URL" "$RECOVERY_ATTEMPTS" >/dev/null 2>&1; then
         write_status success "$requested" "Updated to $requested"
-        rm -f "$JOURNAL_FILE" "$ENV_BACKUP"
+        rm -f "$JOURNAL_FILE" "$ENV_BACKUP" "$COMPOSE_BACKUP"
         return 0
       fi
       # The new images are still starting. Keep the journal so the loop can
@@ -238,15 +316,16 @@ reconcile_interrupted() {
       fi
       return 1
     fi
+    restore_release_config
     write_status error "$requested" \
       "An update was interrupted after a database migration. Restore $backup before downgrading."
-    rm -f "$JOURNAL_FILE" "$ENV_BACKUP"
+    rm -f "$JOURNAL_FILE" "$ENV_BACKUP" "$COMPOSE_BACKUP"
     return 0
   fi
   if [ ! -f "$ENV_BACKUP" ]; then
     write_status error "$requested" \
       "An update was interrupted and its .env backup is missing. Check the running version."
-    rm -f "$JOURNAL_FILE" "$ENV_BACKUP"
+    rm -f "$JOURNAL_FILE" "$ENV_BACKUP" "$COMPOSE_BACKUP"
     return 0
   fi
 
@@ -255,6 +334,7 @@ reconcile_interrupted() {
       "Could not restore .env from the recovery snapshot. Restore $ENV_BACKUP from the updater_private volume manually."
     return 1
   fi
+  restore_release_config
   if compose pull backend frontend >/dev/null 2>&1 &&
      compose up -d --no-deps backend frontend >/dev/null 2>&1 &&
      wait_for_url "$HEALTH_URL" "$HEALTH_ATTEMPTS" >/dev/null 2>&1 &&
@@ -321,6 +401,15 @@ while true; do
       continue
     fi
 
+    write_status running "$requested" "Checking the release configuration"
+    if ! staged_config=$(fetch_release_config "$requested"); then
+      write_status error "$requested" \
+        "Could not download or validate the release Compose file; update not started"
+      rmdir "$LOCK_DIR"
+      sleep 5
+      continue
+    fi
+
     write_status running "$requested" "Backing up the database"
     if ! backup_path=$(backup_database "$requested"); then
       write_status error "$requested" "Database backup failed; update not started"
@@ -352,9 +441,22 @@ while true; do
     fi
     chmod 600 "$ENV_FILE"
 
+    # The previous Compose file is kept in the private volume; every failure
+    # path below restores it together with .env.
+    if ! install_release_config "$staged_config"; then
+      cp "$ENV_BACKUP" "$ENV_FILE"
+      chmod 600 "$ENV_FILE"
+      write_status error "$requested" "Could not install the release Compose file"
+      rm -f "$ENV_BACKUP" "$JOURNAL_FILE"
+      rmdir "$LOCK_DIR"
+      sleep 5
+      continue
+    fi
+
     failed=0
     if ! compose pull backend frontend; then
       # Nothing was replaced, so leave the working backend alone.
+      restore_release_config
       cp "$ENV_BACKUP" "$ENV_FILE"
       chmod 600 "$ENV_FILE"
       write_status error "$requested" \
@@ -379,6 +481,7 @@ while true; do
         write_status error "$requested" \
           "Update failed and the new backend could not be stopped. Manual intervention required."
         rm -f "$ENV_BACKUP" "$JOURNAL_FILE"
+        rm -f "$COMPOSE_BACKUP"
         rmdir "$LOCK_DIR"
         sleep 5
         continue
@@ -395,6 +498,7 @@ while true; do
         write_status error "$requested" \
           "Update failed after a database migration. Automatic rollback skipped; restore $backup_path before downgrading."
       elif [ -n "$current" ]; then
+        restore_release_config
         sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$current/" "$ENV_FILE"
         sed -i "s/^APP_VERSION=.*/APP_VERSION=$current/" "$ENV_FILE"
         chmod 600 "$ENV_FILE"
@@ -415,7 +519,7 @@ while true; do
       mark_journal_healthy
       write_status success "$requested" "Updated to $requested"
     fi
-    rm -f "$ENV_BACKUP" "$JOURNAL_FILE"
+    rm -f "$ENV_BACKUP" "$JOURNAL_FILE" "$COMPOSE_BACKUP"
     rmdir "$LOCK_DIR"
   fi
   sleep 5

@@ -59,6 +59,15 @@ updater restores the previous tag automatically. If the new image already
 migrated the database, automatic rollback is skipped and the card shows the
 database backup path; restore that backup before downgrading.
 
+An update also refreshes `compose.ghcr.yml` from the release tag it is
+installing, and validates it with `docker compose config` before anything is
+replaced. Without that, a release that added a service, a volume or a required
+variable could not be applied from the dashboard at all: the images would move
+while the Compose file stayed frozen at install time. The previous file is kept
+in `updater_private` and restored with the `.env` snapshot whenever an update
+rolls back. Set `UPDATER_REFRESH_CONFIG=0` in `.env` to keep the installed file
+untouched.
+
 If the sidecar is restarted while an update is running, it recovers on start:
 it restores the previous tag when the database revision did not move, and stops
 with the backup path when a migration already committed. The recovery journal

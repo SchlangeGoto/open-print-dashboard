@@ -112,6 +112,7 @@ derives it from `DOMAIN`.
 | `IMAGE_PREFIX`, `IMAGE_TAG` | GHCR image prefix and release tag |
 | `APP_VERSION` | Running release shown in Settings → Updates; the installer sets it |
 | `COMPOSE_PROFILES=updater` | Enables the optional updater sidecar in `compose.ghcr.yml` |
+| `UPDATER_REFRESH_CONFIG` | Default `1`. A dashboard update refreshes and validates `compose.ghcr.yml` from the target tag; set `0` to keep the installed file |
 | `NEXT_PUBLIC_API_URL` | Source-build only. **Build-time** value; rebuild after changing it |
 | `FRONTEND_HOST` | Backend CORS allowlist. Set it to the public frontend URL; `.env.example` defaults to localhost |
 | `SMTP_*`, `EMAILS_FROM_EMAIL` | Optional. If you are not using SMTP, set `EMAILS_FROM_EMAIL=` and `SMTP_HOST=` empty to skip email |

@@ -98,9 +98,8 @@ npm run build
 - Branch deletion blocked
 - No admin bypass
 
-Required status checks are intentionally not enabled yet: `main` still uses the
-old `api/` + `web/` layout and has no workflows. After the migration PR lands on
-`main`, add only checks that run on **every** PR to `main`:
+Required status checks are enabled on the **Protect main** ruleset and match
+the checks that run on **every** PR to `main`:
 
 - `test-backend`
 - `test-frontend`

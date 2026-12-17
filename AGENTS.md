@@ -4,8 +4,7 @@ OpenPrintDash — a self-hosted Bambu Lab dashboard. AGPL-3.0.
 
 ## Repository state
 
-`main` still uses the old `api/` + `web/` layout. The migration branch and
-everything stacked on it use:
+The repository is organized as:
 
 - `backend/` — FastAPI, Python 3.13, SQLModel, Alembic, PostgreSQL
 - `frontend/` — Next.js 16, React 19, Tailwind, shadcn/ui
@@ -19,7 +18,7 @@ everything stacked on it use:
 
 CI details: `docs/CI.md`. Production deployment: `docs/DEPLOYMENT.md`.
 
-Do not assume every directory exists on every branch. Check with
+Long-lived branches may not have every directory. Check with
 `git ls-tree --name-only <branch>` before adding files to a branch.
 
 ## Commands

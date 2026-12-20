@@ -79,9 +79,14 @@ export default function ServerSetupScreen() {
     setBusy(true);
     setError(null);
     try {
-      await testServerConnection(HOSTED_SERVER_URL);
-      await setServerUrl(HOSTED_SERVER_URL);
-      router.replace("/login");
+      const normalized = await testServerConnection(HOSTED_SERVER_URL);
+      const changed = normalized !== serverUrl;
+      await setServerUrl(normalized);
+      if (changed || !isEdit) {
+        router.replace("/login");
+      } else {
+        goBack();
+      }
     } catch (err) {
       setError(formatError(err));
     } finally {

@@ -82,49 +82,47 @@ export default function SelectTenantScreen() {
             }
           />
         ) : (
-        <View style={styles.list}>
-          {tenants.map((tenant) => (
-            <Pressable
-              key={tenant.id}
-              accessibilityRole="button"
-              accessibilityState={{
-                selected: tenant.id === activeTenantId,
-                disabled: !tenant.is_active,
-              }}
-              disabled={!tenant.is_active}
-              onPress={() => void choose(tenant.id)}
-            >
-              <Card style={styles.row}>
-                <View
-                  style={[
-                    styles.iconWrap,
-                    { backgroundColor: `${theme.colors.accent}18` },
-                  ]}
-                >
+          <View style={styles.list}>
+            {activeTenants.map((tenant) => (
+              <Pressable
+                key={tenant.id}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: tenant.id === activeTenantId,
+                }}
+                onPress={() => void choose(tenant.id)}
+              >
+                <Card style={styles.row}>
+                  <View
+                    style={[
+                      styles.iconWrap,
+                      { backgroundColor: `${theme.colors.accent}18` },
+                    ]}
+                  >
+                    <Ionicons
+                      name="business-outline"
+                      size={20}
+                      color={theme.colors.accentText}
+                    />
+                  </View>
+                  <View style={styles.text}>
+                    <AppText variant="heading" numberOfLines={1}>
+                      {tenant.name}
+                    </AppText>
+                    <AppText variant="caption" muted numberOfLines={1}>
+                      {tenant.slug}
+                    </AppText>
+                  </View>
+                  <Badge label={tenant.role} variant="accent" />
                   <Ionicons
-                    name="business-outline"
-                    size={20}
-                    color={theme.colors.accentText}
+                    name="chevron-forward"
+                    size={18}
+                    color={theme.colors.faint}
                   />
-                </View>
-                <View style={styles.text}>
-                  <AppText variant="heading" numberOfLines={1}>
-                    {tenant.name}
-                  </AppText>
-                  <AppText variant="caption" muted numberOfLines={1}>
-                    {tenant.slug}
-                  </AppText>
-                </View>
-                <Badge label={tenant.role} variant="accent" />
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={theme.colors.faint}
-                />
-              </Card>
-            </Pressable>
-          ))}
-        </View>
+                </Card>
+              </Pressable>
+            ))}
+          </View>
         )}
 
         <Pressable

@@ -567,8 +567,13 @@ export class ApiClient {
     let received = 0;
     let total = 0;
     for (;;) {
+      const remaining = maxJobs - received;
+      if (remaining <= 0) {
+        break;
+      }
+      const limit = Math.min(pageSize, remaining);
       const page = await this.request<ListResponse<PrintJob>>(
-        `/prints/?skip=${skip}&limit=${pageSize}`,
+        `/prints/?skip=${skip}&limit=${limit}`,
       );
       if (this.options.getTenantId() !== tenantId) {
         throw new ApiError(

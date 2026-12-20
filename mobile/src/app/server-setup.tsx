@@ -234,6 +234,24 @@ export default function ServerSetupScreen() {
             />
 
             <AppButton
+              title="Scan pairing QR"
+              variant="secondary"
+              icon={
+                <Ionicons
+                  name="qr-code-outline"
+                  size={18}
+                  color={theme.colors.text}
+                />
+              }
+              onPress={() =>
+                router.push({
+                  pathname: "/pair-qr",
+                  params: isEdit ? { edit: "1" } : undefined,
+                })
+              }
+            />
+
+            <AppButton
               title="Use OpenPrintDash Cloud instead"
               variant="ghost"
               size="sm"

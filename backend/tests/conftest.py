@@ -11,6 +11,8 @@ from app.main import app
 from app.models import (
     AppSetting,
     Filament,
+    PairingAuditLog,
+    PairingToken,
     Printer,
     PrinterTraySpool,
     PrintJob,
@@ -35,6 +37,8 @@ CLEANUP_MODELS = (
     Printer,
     Filament,
     AppSetting,
+    PairingAuditLog,
+    PairingToken,
     RefreshToken,
     User,
 )

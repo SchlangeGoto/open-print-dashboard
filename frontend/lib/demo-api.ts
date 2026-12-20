@@ -228,6 +228,111 @@ export const demoApi: ApiShape = {
   // ── Settings ──────────────────────────────────────────────────────────────
   getSettings: () => delay(load("settings", DEMO_SETTINGS as any[])),
 
+  // ── Mobile QR pairing ─────────────────────────────────────────────────────
+  createPairingToken: () => {
+    const tokens = load<any[]>("pairing-tokens", []);
+    const audit = load<any[]>("pairing-audit", []);
+    const now = new Date();
+    const expires = new Date(now.getTime() + 180_000);
+    const id = newId();
+    const token = `demo-pairing-${newId()}`;
+    const record = {
+      id,
+      status: "active",
+      created_at: now.toISOString(),
+      expires_at: expires.toISOString(),
+      consumed_at: null,
+      revoked_at: null,
+    };
+    save("pairing-tokens", [record, ...tokens]);
+    save("pairing-audit", [
+      {
+        id: newId(),
+        event: "pairing.create",
+        token_id: id,
+        reason: null,
+        ip_address: null,
+        created_at: now.toISOString(),
+      },
+      ...audit,
+    ]);
+    return delay({
+      id,
+      token,
+      created_at: record.created_at,
+      expires_at: record.expires_at,
+      expires_in: 180,
+    });
+  },
+
+  getPairingTokens: () => {
+    const now = Date.now();
+    const tokens = load<any[]>("pairing-tokens", []);
+    const audit = load<any[]>("pairing-audit", []);
+    const newEvents: any[] = [];
+    let changed = false;
+    const updated = tokens.map((token) => {
+      if (
+        token.status === "active" &&
+        new Date(token.expires_at).getTime() <= now
+      ) {
+        changed = true;
+        if (
+          !audit.some(
+            (event) =>
+              event.event === "pairing.expire" && event.token_id === token.id,
+          )
+        ) {
+          newEvents.push({
+            id: newId(),
+            event: "pairing.expire",
+            token_id: token.id,
+            reason: "expired",
+            ip_address: null,
+            created_at: new Date().toISOString(),
+          });
+        }
+        return { ...token, status: "expired" };
+      }
+      return token;
+    });
+    if (changed) save("pairing-tokens", updated);
+    if (newEvents.length > 0) save("pairing-audit", [...newEvents, ...audit]);
+    return delay({ data: updated, count: updated.length });
+  },
+
+  revokePairingToken: (id) => {
+    const now = new Date().toISOString();
+    const tokens = load<any[]>("pairing-tokens", []);
+    const audit = load<any[]>("pairing-audit", []);
+    let found = false;
+    const updated = tokens.map((token) => {
+      if (token.id !== id || token.status !== "active") return token;
+      found = true;
+      return { ...token, status: "revoked", revoked_at: now };
+    });
+    if (found) {
+      save("pairing-tokens", updated);
+      save("pairing-audit", [
+        {
+          id: newId(),
+          event: "pairing.revoke",
+          token_id: id,
+          reason: "revoked_by_user",
+          ip_address: null,
+          created_at: now,
+        },
+        ...audit,
+      ]);
+    }
+    return delay({ message: "Pairing token revoked" });
+  },
+
+  getPairingAuditLogs: () => {
+    const audit = load<any[]>("pairing-audit", []);
+    return delay({ data: audit, count: audit.length });
+  },
+
   getUpdateStatus: () =>
     delay({
       current_version: "0.2.1",

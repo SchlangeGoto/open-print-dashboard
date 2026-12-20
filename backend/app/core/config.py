@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import (
     EmailStr,
+    Field,
     PostgresDsn,
     computed_field,
     field_validator,
@@ -50,6 +51,8 @@ class Settings(BaseSettings):
     # A just-rotated token may be retried by a racing tab without treating it
     # as a stolen token. After this window, reuse revokes every session.
     REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = 30
+    # Short-lived QR pairing tokens for configuring the mobile app.
+    PAIRING_TOKEN_EXPIRE_SECONDS: int = Field(default=180, ge=30, le=600)
     FRONTEND_HOST: str = "http://localhost:3000"
 
     DATABASE_URL: PostgresDsn

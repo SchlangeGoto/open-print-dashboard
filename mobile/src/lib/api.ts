@@ -64,7 +64,7 @@ function isIPv4(host: string): number[] | null {
   return octets;
 }
 
-function isPrivateHost(host: string): boolean {
+export function isPrivateHost(host: string): boolean {
   if (host === "localhost" || host.endsWith(".local")) return true;
 
   const octets = isIPv4(host);
@@ -88,47 +88,85 @@ function isPrivateHost(host: string): boolean {
   );
 }
 
-function hostFromUrl(value: string): string {
-  const authority = value
-    .replace(/^https?:\/\//i, "")
-    .split("/")[0];
-  if (authority.startsWith("[")) {
-    return authority.slice(1, authority.indexOf("]")).toLowerCase();
-  }
-  return authority.split(":")[0].toLowerCase();
+function stripIpv6Brackets(host: string): string {
+  return host.replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
 }
 
 export function normalizeServerUrl(input: string): string {
-  let value = input.trim();
+  const value = input.trim();
   if (!value) {
     throw new Error("Enter your server URL");
   }
 
-  const hasProtocol = /^https?:\/\//i.test(value);
-  if (!hasProtocol) {
-    const host = hostFromUrl(`https://${value}`);
-    value = `${isPrivateHost(host) ? "http" : "https"}://${value}`;
+  // Reject explicit non-HTTP(S) schemes such as javascript:, file: or ftp://,
+  // while still accepting schemeless host:port values like localhost:8000.
+  const explicitScheme = /^([a-z][a-z0-9+.-]*):/i.exec(value);
+  if (explicitScheme) {
+    const scheme = explicitScheme[1].toLowerCase();
+    const rest = value.slice(explicitScheme[0].length);
+    const looksLikeHostPort = /^\d+(?:[/?#]|$)/.test(rest);
+    if (!looksLikeHostPort) {
+      if (scheme !== "http" && scheme !== "https") {
+        throw new Error("Server URLs must start with http:// or https://");
+      }
+      if (!rest.startsWith("//")) {
+        throw new Error(
+          "Enter a valid URL, for example https://print.example.com",
+        );
+      }
+    }
   }
 
-  const authority = value.replace(/^https?:\/\//i, "").split("/")[0];
-  if (authority.includes("@")) {
+  const hasProtocol = /^https?:\/\//i.test(value);
+  let parsed: URL;
+  if (hasProtocol) {
+    try {
+      parsed = new URL(value);
+    } catch {
+      throw new Error("Enter a valid URL, for example https://print.example.com");
+    }
+  } else {
+    let probe: URL;
+    try {
+      probe = new URL(`https://${value}`);
+    } catch {
+      throw new Error("Enter a valid URL, for example https://print.example.com");
+    }
+    const protocol = isPrivateHost(stripIpv6Brackets(probe.hostname))
+      ? "http"
+      : "https";
+    try {
+      parsed = new URL(`${protocol}://${value}`);
+    } catch {
+      throw new Error("Enter a valid URL, for example https://print.example.com");
+    }
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Server URLs must start with http:// or https://");
+  }
+  if (parsed.username || parsed.password) {
     throw new Error("Server URLs cannot include a username or password");
   }
-
-  value = value.replace(/\/+$/, "").replace(/\/api\/v1$/i, "");
-
-  if (!/^https?:\/\/[^\s/]+/i.test(value)) {
-    throw new Error("Enter a valid URL, for example https://print.example.com");
+  if (parsed.search || parsed.hash) {
+    throw new Error("Server URLs cannot include a query string or fragment");
   }
 
-  const host = hostFromUrl(value);
-  if (value.toLowerCase().startsWith("http://") && !isPrivateHost(host)) {
+  const host = stripIpv6Brackets(parsed.hostname);
+  if (!host) {
+    throw new Error("Enter a valid URL, for example https://print.example.com");
+  }
+  if (parsed.protocol === "http:" && !isPrivateHost(host)) {
     throw new Error(
       "Use HTTPS for a public server. Plain HTTP is only allowed for local network addresses.",
     );
   }
 
-  return value;
+  const pathname = parsed.pathname
+    .replace(/\/+$/, "")
+    .replace(/\/api\/v1$/i, "")
+    .replace(/\/+$/, "");
+  return `${parsed.protocol}//${parsed.host}${pathname}`;
 }
 
 async function fetchWithTimeout(
@@ -389,6 +427,96 @@ export class ApiClient {
       await this.options.clearTokens();
       throw error;
     }
+  }
+
+  async redeemPairingToken(
+    serverUrl: string,
+    token: string,
+  ): Promise<TokenResponse> {
+    const baseUrl = normalizeServerUrl(serverUrl);
+    const res = await fetchWithTimeout(`${baseUrl}/api/v1/pairing/redeem`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        detail?: unknown;
+      } | null;
+      const detail = Array.isArray(body?.detail)
+        ? (body.detail[0] as { msg?: string } | undefined)?.msg
+        : body?.detail;
+      throw new ApiError(
+        res.status,
+        typeof detail === "string"
+          ? detail
+          : `Request failed (${res.status})`,
+      );
+    }
+    return (await res.json()) as TokenResponse;
+  }
+
+  async probeSession(
+    serverUrl: string,
+    accessToken: string,
+  ): Promise<{ me: UserPublic; tenants: TenantMembership[] | null }> {
+    const baseUrl = normalizeServerUrl(serverUrl);
+    const headers = { Authorization: `Bearer ${accessToken}` };
+
+    const meRes = await fetchWithTimeout(`${baseUrl}/api/v1/users/me`, {
+      headers,
+    });
+    if (!meRes.ok) {
+      const body = (await meRes.json().catch(() => null)) as {
+        detail?: unknown;
+      } | null;
+      throw new ApiError(
+        meRes.status,
+        typeof body?.detail === "string"
+          ? body.detail
+          : `Request failed (${meRes.status})`,
+      );
+    }
+    const me = (await meRes.json()) as UserPublic;
+
+    let tenants: TenantMembership[] | null = null;
+    try {
+      const tenantsRes = await fetchWithTimeout(
+        `${baseUrl}/api/v1/me/tenants`,
+        { headers },
+      );
+      if (tenantsRes.status === 401) {
+        throw new ApiError(401, "Could not verify the new session. Try pairing again.");
+      }
+      if (tenantsRes.ok) {
+        tenants = (await tenantsRes.json()) as TenantMembership[];
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        throw error;
+      }
+      // Single-tenant self-hosted servers do not expose /me/tenants.
+      tenants = null;
+    }
+
+    return { me, tenants };
+  }
+
+  async revokeRefreshToken(
+    serverUrl: string,
+    refreshToken: string,
+  ): Promise<void> {
+    if (!refreshToken) return;
+    const baseUrl = normalizeServerUrl(serverUrl);
+    await fetchWithTimeout(
+      `${baseUrl}/api/v1/login/logout`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      },
+      10_000,
+    );
   }
 
   async logout(): Promise<void> {

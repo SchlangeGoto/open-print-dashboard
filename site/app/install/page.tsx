@@ -9,19 +9,15 @@ import "./install.css";
 export const metadata: Metadata = {
   title: "Install",
   description:
-    "Install OpenPrintDash with Docker Compose. Prerequisites, setup wizard, printer credentials, updates and troubleshooting.",
+    "Install OpenPrintDash with one command. Prerequisites, reverse proxy setup, printer credentials, dashboard updates and troubleshooting.",
 };
 
 const commands = {
-  clone: `git clone https://github.com/SchlangeGoto/open-print-dashboard.git
-cd open-print-dashboard`,
-  env: `cp .env.example .env
-# set POSTGRES_PASSWORD; SECRET_KEY is generated on first start
-# set NEXT_PUBLIC_API_URL and FRONTEND_HOST for a non-localhost install`,
-  start: `docker compose -f compose.prod.yml up -d --build`,
-  update: `git pull
-docker compose -f compose.prod.yml down
-docker compose -f compose.prod.yml up -d --build`,
+  install: `curl -fsSL https://raw.githubusercontent.com/SchlangeGoto/open-print-dashboard/main/install.sh | bash`,
+  update: `# In your install directory (default /opt/openprintdashboard):
+# update IMAGE_TAG and APP_VERSION in .env, then:
+docker compose --env-file .env -f compose.ghcr.yml pull
+docker compose --env-file .env -f compose.ghcr.yml up -d`,
 };
 
 const credentials = [
@@ -79,12 +75,13 @@ export default function InstallPage() {
           <h1 className="inst-title">
             One Docker stack.
             <br />
-            <em>A short setup.</em>
+            <em>One command.</em>
           </h1>
           <p className="inst-lede">
             OpenPrintDash runs on your machine. You need Docker, a Bambu Lab
-            account and your printer&apos;s serial number. The first build takes
-            a few minutes; later starts are fast.
+            account and your printer&apos;s serial number. The guided installer
+            pulls the latest stable release images — no repository clone or
+            build step required.
           </p>
           <ul className="inst-facts">
             <li>
@@ -101,47 +98,43 @@ export default function InstallPage() {
 
         <div className="inst-grid">
           <div className="inst-main">
-            <Step number="01" title="Clone the repository">
-              <p>The only requirement is Git and a terminal.</p>
-              <Code label="Terminal" value={commands.clone} />
-            </Step>
-
-            <Step number="02" title="Create your environment file">
+            <Step number="01" title="Run the installer">
               <p>
-                Copy the example file and set{" "}
-                <code className="inst-inline-code">POSTGRES_PASSWORD</code>. A{" "}
-                <code className="inst-inline-code">SECRET_KEY</code> is
-                generated on first start and kept in the backend data volume, or
-                set one yourself with{" "}
-                <code className="inst-inline-code">openssl rand -hex 32</code>.
+                The installer downloads only the release Compose and Caddy
+                files, writes{" "}
+                <code className="inst-inline-code">.env</code> with generated
+                secrets, and starts the published images.
               </p>
-              <Code label="Environment" value={commands.env} />
+              <Code label="Terminal" value={commands.install} />
             </Step>
 
-            <Step number="03" title="Start the stack">
+            <Step number="02" title="Choose your proxy and TLS">
               <p>
-                Docker builds the frontend and backend and starts PostgreSQL.
-                Email is optional and configured separately in the environment
-                file.
+                Choose bundled Caddy for automatic TLS, or point the installer
+                at an existing reverse proxy (Caddy, Nginx, Traefik) using
+                loopback ports. It prints the matching DNS, firewall and proxy
+                routes, then waits for the dashboard to become healthy.
               </p>
-              <Code label="Compose" value={commands.start} />
             </Step>
 
-            <Step number="04" title="Run the setup wizard" last>
+            <Step number="03" title="Open the dashboard">
               <p>
-                Open{" "}
-                <a className="inst-link" href="http://localhost:3000">
-                  http://localhost:3000
-                </a>
-                . You will create the local admin account, connect your Bambu
-                Lab account, and add the printer.
+                Open the domain you entered (or your proxy URL) and sign in with
+                the local admin account the installer created.
+              </p>
+            </Step>
+
+            <Step number="04" title="Connect Bambu Lab and add your printer" last>
+              <p>
+                Once signed in, connect your Bambu Lab account and pick your
+                printer from the list. Credentials are encrypted at rest.
               </p>
               <ol className="inst-wizard">
                 {[
                   [
                     "1",
-                    "Create account",
-                    "Your local admin. No external identity provider.",
+                    "Sign in",
+                    "Use the local admin account created during install.",
                   ],
                   [
                     "2",
@@ -197,14 +190,25 @@ export default function InstallPage() {
             <section className="inst-section">
               <h2>Updating</h2>
               <p>
-                Pull the new code, rebuild the images, and keep your database
-                volume:
+                The guided installer enables the optional updater sidecar.
+                Superusers can check for the latest stable release and update
+                from <strong>Settings → Updates</strong> — the updater takes a
+                database backup first and recreates only the backend and
+                frontend containers.
               </p>
-              <Code label="Update" value={commands.update} />
+              <p>
+                If you prefer manual updates, update{" "}
+                <code className="inst-inline-code">IMAGE_TAG</code> and{" "}
+                <code className="inst-inline-code">APP_VERSION</code> in{" "}
+                <code className="inst-inline-code">.env</code> and pull the
+                release images:
+              </p>
+              <Code label="Manual update" value={commands.update} />
               <p>
                 Data lives in the{" "}
-                <code className="inst-inline-code">postgres_data</code> Docker
-                volume and survives updates.
+                <code className="inst-inline-code">postgres_data</code> and{" "}
+                <code className="inst-inline-code">backend_data</code> Docker
+                volumes and survives updates.
               </p>
             </section>
 
@@ -212,10 +216,12 @@ export default function InstallPage() {
               <h2>If something goes wrong</h2>
               <dl className="inst-trouble">
                 <div>
-                  <dt>Port 3000 is in use.</dt>
+                  <dt>Ports 80/443 or 3000/8000 are in use.</dt>
                   <dd>
-                    Change the frontend port mapping in{" "}
-                    <code className="inst-inline-code">compose.prod.yml</code>.
+                    Choose the existing reverse proxy option during install (or
+                    pass <code className="inst-inline-code">--port</code> and{" "}
+                    <code className="inst-inline-code">--api-port</code>) to
+                    bind on free loopback ports.
                   </dd>
                 </div>
                 <div>
@@ -226,10 +232,12 @@ export default function InstallPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt>The first build is slow.</dt>
+                  <dt>You want to re-run the installer.</dt>
                   <dd>
-                    Docker is building the Next.js and FastAPI images. Later
-                    starts are fast.
+                    Pass <code className="inst-inline-code">--force</code> to
+                    refresh the Compose files while keeping your database
+                    password, encryption keys, admin account and custom{" "}
+                    <code className="inst-inline-code">.env</code> settings.
                   </dd>
                 </div>
               </dl>
@@ -262,7 +270,7 @@ export default function InstallPage() {
               <ul className="inst-checks">
                 {[
                   "Docker Engine and Docker Compose",
-                  "Git",
+                  "curl and openssl",
                   "A Bambu Lab account",
                   "A printer bound to that account in Bambu Handy",
                 ].map((item) => (

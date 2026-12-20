@@ -34,6 +34,8 @@ import { LINEAR_BARCODE_TYPES, normalizeBarcode } from "@/lib/barcode";
 import { APP_BUILD_TAG } from "@/lib/build-info";
 import { formatError, formatWeight } from "@/lib/format";
 import { TAB_BAR_HEIGHT } from "@/lib/layout";
+import { useScanSoundPreference } from "@/lib/scan-preferences";
+import { useScanSuccessSound } from "@/lib/scan-sound";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { BarcodeScanResult } from "@/lib/types";
 import { newRequestId } from "@/lib/id";
@@ -63,6 +65,8 @@ export default function ScanScreen() {
   const addIntentRef = useRef<{ code: string; requestId: string } | null>(null);
   const reducedMotion = useReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
+  const { enabled: scanSoundEnabled } = useScanSoundPreference();
+  const playSuccessSound = useScanSuccessSound(scanSoundEnabled);
   const [flashOpacity] = useState(() => new Animated.Value(0));
   const flashAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
   const [focused, setFocused] = useState(false);
@@ -186,6 +190,7 @@ export default function ScanScreen() {
         resultRef.current = normalized;
         setResult(normalized);
         triggerSuccessFlash();
+        playSuccessSound();
         void Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Success,
         );
@@ -222,6 +227,7 @@ export default function ScanScreen() {
       resultRef.current = normalized;
       setResult(normalized);
       triggerSuccessFlash();
+      playSuccessSound();
       void Haptics.notificationAsync(
         Haptics.NotificationFeedbackType.Success,
       );
@@ -267,6 +273,7 @@ export default function ScanScreen() {
       resultRef.current = normalized;
       setResult(normalized);
       triggerSuccessFlash();
+      playSuccessSound();
       void Haptics.notificationAsync(
         Haptics.NotificationFeedbackType.Success,
       );

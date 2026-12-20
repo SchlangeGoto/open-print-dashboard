@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 const SERVER_URL_KEY = "opd.serverUrl";
 const SESSION_KEY = "opd.session";
 const TENANT_KEY = "opd.tenantId";
+const SCAN_SOUND_KEY = "opd.scanSoundEnabled";
 
 export interface StoredSession {
   accessToken: string;
@@ -103,4 +104,12 @@ export async function saveStoredTenantId(tenantId: string): Promise<void> {
 
 export async function clearStoredTenantId(): Promise<void> {
   await removeItem(TENANT_KEY);
+}
+
+export async function loadScanSoundEnabled(): Promise<boolean> {
+  return (await readItem(SCAN_SOUND_KEY)) === "true";
+}
+
+export async function saveScanSoundEnabled(enabled: boolean): Promise<void> {
+  await writeItem(SCAN_SOUND_KEY, enabled ? "true" : "false");
 }

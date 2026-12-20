@@ -307,6 +307,26 @@ export interface Printer {
   updated_at: string | null;
 }
 
+export interface Spool {
+  id: string;
+  filament_id: string | null;
+  printer_id: string | null;
+  ams_id?: number | null;
+  tray_id?: number | null;
+  total_weight_g: number;
+  remaining_g: number;
+  remaining_unknown?: boolean;
+  tag_uid: string | null;
+  barcode: string | null;
+  source: string | null;
+  active: boolean;
+  price_per_kg: number | null;
+  purchased_at: string | null;
+  last_used_at: string | null;
+  notes: string | null;
+  created_at: string | null;
+}
+
 export interface CloudStatus {
   logged_in: boolean;
   error: string | null;
@@ -529,11 +549,22 @@ const apiImpl = {
     request<any>(`/spools/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   deleteSpool: (id: string) =>
     request<{ message: string }>(`/spools/${id}`, { method: "DELETE" }),
-  activateSpool: (id: string, printerId: string) =>
+  activateSpool: (
+    id: string,
+    printerId: string,
+    ams_id?: number | null,
+    tray_id?: number | null,
+  ) =>
     request<any>(`/spools/${id}/activate`, {
       method: "PUT",
-      body: JSON.stringify({ printer_id: printerId }),
+      body: JSON.stringify({
+        printer_id: printerId,
+        ...(ams_id != null ? { ams_id } : {}),
+        ...(tray_id != null ? { tray_id } : {}),
+      }),
     }),
+  unloadSpool: (id: string) =>
+    request<any>(`/spools/${id}/unload`, { method: "PUT" }),
   scanBarcode: (code: string) =>
     request<BarcodeScanResult>("/spools/scan/barcode", {
       method: "POST",

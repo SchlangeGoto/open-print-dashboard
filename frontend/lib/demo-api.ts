@@ -312,7 +312,13 @@ export const demoApi: ApiShape = {
       "spools",
       getSpoolsRaw().map((spool) =>
         spool.printer_id === printerId
-          ? { ...spool, printer_id: null, active: false }
+          ? {
+              ...spool,
+              printer_id: null,
+              ams_id: null,
+              tray_id: null,
+              active: false,
+            }
           : spool,
       ),
     );
@@ -525,27 +531,72 @@ export const demoApi: ApiShape = {
     return delay({ message: "Spool deleted (demo mode)" }, 120);
   },
 
-  activateSpool: (spoolId, printerId) => {
+  activateSpool: (spoolId, printerId, amsId = null, trayId = null) => {
     const now = new Date().toISOString();
+    const legacy = amsId == null && trayId == null;
+    const slotAms = legacy ? -1 : (amsId ?? -1);
+    const slotTray = legacy ? 0 : (trayId ?? 0);
     const spools = getSpoolsRaw().map((spool) => {
+      const spoolAms = spool.ams_id ?? -1;
+      const spoolTray = spool.tray_id ?? 0;
       if (spool.id === spoolId) {
         return {
           ...spool,
           active: true,
           printer_id: printerId,
+          ams_id: slotAms,
+          tray_id: slotTray,
           last_used_at: now,
         };
       }
-      if (spool.printer_id === printerId) {
-        return { ...spool, active: false, printer_id: null };
+      if (spool.printer_id !== printerId) return spool;
+      if (
+        spoolAms === slotAms &&
+        spoolTray === slotTray
+      ) {
+        // The previous occupant of this exact tray slot is unloaded.
+        return {
+          ...spool,
+          active: false,
+          printer_id: null,
+          ams_id: null,
+          tray_id: null,
+        };
       }
-      return spool;
+      if (legacy && spoolAms < 0) {
+        // Legacy activation keeps unloading non-AMS rolls on that printer.
+        return {
+          ...spool,
+          active: false,
+          printer_id: null,
+          ams_id: null,
+          tray_id: null,
+        };
+      }
+      return { ...spool, active: false };
     });
     save("spools", spools);
     return delay(
       spools.find((spool) => spool.id === spoolId) ?? { id: spoolId },
       120,
     );
+  },
+
+  unloadSpool: (spoolId) => {
+    let updated: any = null;
+    const spools = getSpoolsRaw().map((spool) => {
+      if (spool.id !== spoolId) return spool;
+      updated = {
+        ...spool,
+        active: false,
+        printer_id: null,
+        ams_id: null,
+        tray_id: null,
+      };
+      return updated;
+    });
+    save("spools", spools);
+    return delay(updated ?? { id: spoolId }, 120);
   },
 
   scanBarcode: (code, create = true) => {

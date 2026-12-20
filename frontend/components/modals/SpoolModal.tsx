@@ -50,7 +50,14 @@ export default function SpoolModal({
   }
 
   const details = [
-    { label: "Status", value: spool?.active ? "Active" : "Stored" },
+    {
+      label: "Status",
+      value: spool?.active
+        ? "Active"
+        : spool?.printer_id
+          ? "Loaded"
+          : "Stored",
+    },
     { label: "Material", value: filament?.material ?? "—" },
     { label: "Total Weight", value: formatWeight(spool?.total_weight_g) },
     {
@@ -146,7 +153,7 @@ export default function SpoolModal({
                 onRequestLoad ? onRequestLoad(spool) : handleActivate()
               }
             >
-              <Zap /> Load Spool
+              <Zap /> {spool?.printer_id ? "Move Spool" : "Load Spool"}
             </Button>
           ) : null}
           {spool?.active ? (

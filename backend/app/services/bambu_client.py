@@ -17,6 +17,7 @@ from app.core.db import engine
 from app.models import (
     Filament,
     Printer,
+    PrinterTraySpool,
     PrintJob,
     PrintJobFilamentUsage,
     Spool,
@@ -424,15 +425,33 @@ class BambuClient:
         """
         trays = [
             (
+                unit.get("id"),
+                tray.get("id"),
                 tray.get("tag_uid"),
                 tray.get("remain"),
                 tray.get("tray_info_idx"),
+                tray.get("tray_type"),
             )
             for unit in ams.get("ams", [])
             for tray in unit.get("tray", [])
         ]
+        vt_tray = self._current_status.get("vt_tray")
+        vt_sig = (
+            (
+                vt_tray.get("tag_uid"),
+                vt_tray.get("remain"),
+                vt_tray.get("tray_info_idx"),
+                vt_tray.get("tray_type"),
+            )
+            if isinstance(vt_tray, dict)
+            else None
+        )
         return json.dumps(
-            {"trays": trays, "tray_now": self._current_status.get("tray_now")},
+            {
+                "trays": trays,
+                "vt_tray": vt_sig,
+                "tray_now": self._current_status.get("tray_now"),
+            },
             sort_keys=True,
         )
 
@@ -1183,26 +1202,43 @@ class BambuClient:
         filament_id: uuid.UUID,
         remain_pct: float | None,
         printer_id: uuid.UUID,
+        *,
+        ams_id: int | None = None,
+        tray_id: int | None = None,
     ) -> Spool | None:
         """Return an untagged spool whose weight matches the AMS estimate.
 
         FIFO decides between equally plausible spools. A tray whose estimate is
         unknown never adopts anything, and a partial tray never adopts a full
-        spool, because the weight difference is too large.
+        spool, because the weight difference is too large. Untagged spools
+        explicitly seated in a different AMS slot on this printer are excluded
+        so inserting a tagged roll in another slot cannot steal them.
         """
         if remain_pct is None:
             return None
+        other_ams_trays = select(PrinterTraySpool.spool_id).where(
+            PrinterTraySpool.printer_id == printer_id,
+            PrinterTraySpool.ams_id >= 0,
+        )
+        if ams_id is not None and tray_id is not None:
+            other_ams_trays = other_ams_trays.where(
+                or_(
+                    PrinterTraySpool.ams_id != ams_id,
+                    PrinterTraySpool.tray_id != tray_id,
+                )
+            )
         candidates = session.exec(
             select(Spool)
             .where(
                 Spool.filament_id == filament_id,
                 col(Spool.tag_uid).is_(None),
                 # A spool already assigned to this printer is still a valid
-                # candidate; a spool on another printer is not.
+                # candidate unless explicitly seated in another AMS tray.
                 or_(
                     col(Spool.printer_id).is_(None),
                     Spool.printer_id == printer_id,
                 ),
+                col(Spool.id).not_in(other_ams_trays),
                 col(Spool.remaining_unknown).is_(False),
             )
             .order_by(col(Spool.created_at).asc(), col(Spool.id).asc())
@@ -1236,6 +1272,86 @@ class BambuClient:
             self._ams_signature = None
         return ok
 
+    @staticmethod
+    def _tray_is_explicitly_empty(tray: dict, tag: str | None) -> bool:
+        """True when the AMS reports an empty tray, not a partial payload.
+
+        Synthetic test payloads omit ``tray_type``/``tray_info_idx``; only an
+        explicit empty report (keys present with empty values) unloads a
+        manually assigned untagged spool.
+        """
+        if tag:
+            return False
+        if "tray_type" not in tray and "tray_info_idx" not in tray:
+            return False
+        return not (tray.get("tray_type") or tray.get("tray_info_idx"))
+
+    def _clear_tray_slot(
+        self,
+        session: Session,
+        printer_id: uuid.UUID,
+        ams_id: int,
+        tray_id: int,
+    ) -> bool:
+        """Remove the spool seated in one slot and clear its printer state."""
+        row = session.exec(
+            select(PrinterTraySpool).where(
+                PrinterTraySpool.printer_id == printer_id,
+                PrinterTraySpool.ams_id == ams_id,
+                PrinterTraySpool.tray_id == tray_id,
+            )
+        ).first()
+        if not row:
+            return False
+        displaced = session.get(Spool, row.spool_id)
+        session.delete(row)
+        if displaced:
+            if displaced.printer_id == printer_id:
+                displaced.printer_id = None
+            displaced.active = False
+            session.add(displaced)
+        return True
+
+    def _seat_spool_in_tray(
+        self,
+        session: Session,
+        *,
+        printer_id: uuid.UUID,
+        ams_id: int,
+        tray_id: int,
+        spool: Spool,
+    ) -> None:
+        """Upsert the tray row for a spool, keeping one row per physical roll."""
+        now = datetime.now(UTC)
+        row = session.exec(
+            select(PrinterTraySpool).where(PrinterTraySpool.spool_id == spool.id)
+        ).first()
+        if row is None:
+            session.add(
+                PrinterTraySpool(
+                    printer_id=printer_id,
+                    ams_id=ams_id,
+                    tray_id=tray_id,
+                    spool_id=spool.id,
+                    loaded_at=now,
+                    updated_at=now,
+                )
+            )
+            return
+        if (
+            row.printer_id == printer_id
+            and row.ams_id == ams_id
+            and row.tray_id == tray_id
+        ):
+            row.updated_at = now
+        else:
+            row.printer_id = printer_id
+            row.ams_id = ams_id
+            row.tray_id = tray_id
+            row.loaded_at = now
+            row.updated_at = now
+        session.add(row)
+
     def _sync_ams_trays_inner(self, ams: dict) -> bool:
         """Create and update spools from AMS trays reported by the printer."""
         try:
@@ -1252,7 +1368,7 @@ class BambuClient:
                     tray_now = None
 
                 active_spool: Spool | None = None
-                trays: list[tuple[dict, bool]] = []
+                trays: list[tuple[dict, bool, int, int]] = []
                 for unit in ams.get("ams", []):
                     try:
                         ams_id = int(unit.get("id") or 0)
@@ -1263,15 +1379,45 @@ class BambuClient:
                             tray_id = int(tray.get("id") or 0)
                         except (TypeError, ValueError):
                             tray_id = 0
-                        trays.append((tray, tray_now == (ams_id * 4 + tray_id)))
+                        trays.append(
+                            (
+                                tray,
+                                tray_now == (ams_id * 4 + tray_id),
+                                ams_id,
+                                tray_id,
+                            )
+                        )
 
                 external = self._current_status.get("vt_tray")
                 if external:
-                    trays.append((external, tray_now == 254))
+                    trays.append((external, tray_now == 254, -1, 0))
 
-                for tray, is_active in trays:
+                for tray, is_active, ams_id, tray_id in trays:
                     tag = self._real_tag(tray.get("tag_uid"))
                     if not tag:
+                        if self._tray_is_explicitly_empty(tray, tag):
+                            if self._clear_tray_slot(
+                                session, printer.id, ams_id, tray_id
+                            ):
+                                session.flush()
+                        elif tray.get("tray_type") or tray.get("tray_info_idx"):
+                            # An untagged roll now occupies this slot; evict
+                            # any stale tagged occupant so it cannot be
+                            # charged for prints using the new roll.
+                            stale_row = session.exec(
+                                select(PrinterTraySpool).where(
+                                    PrinterTraySpool.printer_id == printer.id,
+                                    PrinterTraySpool.ams_id == ams_id,
+                                    PrinterTraySpool.tray_id == tray_id,
+                                )
+                            ).first()
+                            if stale_row:
+                                occupant = session.get(Spool, stale_row.spool_id)
+                                if occupant and self._real_tag(occupant.tag_uid):
+                                    if self._clear_tray_slot(
+                                        session, printer.id, ams_id, tray_id
+                                    ):
+                                        session.flush()
                         continue
                     total = self._tray_weight(tray)
                     remain_pct = self._tray_remain_percent(tray)
@@ -1287,7 +1433,12 @@ class BambuClient:
                         # is close to the AMS estimate; a partial tray must
                         # never consume a full library spool.
                         spool = self._match_untagged_spool(
-                            session, filament.id, remain_pct, printer.id
+                            session,
+                            filament.id,
+                            remain_pct,
+                            printer.id,
+                            ams_id=ams_id,
+                            tray_id=tray_id,
                         )
                         if spool:
                             spool.tag_uid = tag
@@ -1322,10 +1473,43 @@ class BambuClient:
                         if is_active:
                             spool.last_used_at = datetime.now(UTC)
 
+                    # A different tagged spool replaced whatever was seated in
+                    # this exact slot; evict only that slot's occupant.
+                    existing_slot = session.exec(
+                        select(PrinterTraySpool).where(
+                            PrinterTraySpool.printer_id == printer.id,
+                            PrinterTraySpool.ams_id == ams_id,
+                            PrinterTraySpool.tray_id == tray_id,
+                            col(PrinterTraySpool.spool_id) != spool.id,
+                        )
+                    ).first()
+                    if existing_slot is not None:
+                        self._clear_tray_slot(session, printer.id, ams_id, tray_id)
+                        session.flush()
+                    self._seat_spool_in_tray(
+                        session,
+                        printer_id=printer.id,
+                        ams_id=ams_id,
+                        tray_id=tray_id,
+                        spool=spool,
+                    )
+                    if spool.printer_id != printer.id:
+                        if spool.active:
+                            spool.active = False
+                        spool.printer_id = printer.id
+                        session.add(spool)
+
                     if is_active:
                         active_spool = spool
 
                 if active_spool:
+                    tray_assigned_ids = set(
+                        session.exec(
+                            select(PrinterTraySpool.spool_id).where(
+                                PrinterTraySpool.printer_id == printer.id
+                            )
+                        ).all()
+                    )
                     for other in session.exec(
                         select(Spool).where(
                             Spool.printer_id == printer.id,
@@ -1333,12 +1517,17 @@ class BambuClient:
                         )
                     ).all():
                         other.active = False
-                        other.printer_id = None
+                        if other.id not in tray_assigned_ids:
+                            # Legacy rows without tray coordinates keep the old
+                            # unload behavior; seated trays stay loaded.
+                            other.printer_id = None
+                        session.add(other)
                     # Flush the unload before the new active row is written;
                     # the partial unique index checks each row as it lands.
                     session.flush()
                     active_spool.active = True
                     active_spool.printer_id = printer.id
+                    session.add(active_spool)
 
                 session.commit()
                 if active_spool:
@@ -2094,13 +2283,45 @@ class BambuClient:
                     untagged_tray = True
                     break
 
+        if printer_id is not None and ams_id is not None and slot_id is not None:
+            try:
+                tray_ams_id = int(ams_id)
+                tray_slot_id = int(slot_id)
+            except (TypeError, ValueError):
+                tray_ams_id = None
+                tray_slot_id = None
+            if tray_ams_id is not None and tray_slot_id is not None:
+                assignment = session.exec(
+                    select(PrinterTraySpool).where(
+                        PrinterTraySpool.printer_id == printer_id,
+                        PrinterTraySpool.ams_id == tray_ams_id,
+                        PrinterTraySpool.tray_id == tray_slot_id,
+                    )
+                ).first()
+                if assignment is not None:
+                    spool = session.get(Spool, assignment.spool_id)
+                    if (
+                        spool is not None
+                        and spool.id not in used_spool_ids
+                        and not (untagged_tray and self._real_tag(spool.tag_uid))
+                    ):
+                        return spool
+                    # The slot names one physical roll; do not charge another
+                    # roll because this one was already claimed or replaced.
+                    return None
+
         if printer_id:
+            assigned_spools = select(PrinterTraySpool.spool_id).where(
+                PrinterTraySpool.printer_id == printer_id,
+                PrinterTraySpool.ams_id >= 0,
+            )
             query = (
                 select(Spool)
                 .join(Filament, Spool.filament_id == Filament.id)
                 .where(Spool.printer_id == printer_id)
                 .where(col(Spool.remaining_unknown).is_(False))
                 .where(col(Spool.tag_uid).is_(None))
+                .where(col(Spool.id).not_in(assigned_spools))
                 .order_by(
                     col(Spool.active).desc(),
                     col(Spool.created_at).asc(),
@@ -2130,6 +2351,16 @@ class BambuClient:
         ):
             if untagged_tray and self._real_tag(active_spool.tag_uid):
                 return None
+            if printer_id is not None and ams_id is not None and slot_id is not None:
+                active_tray = session.exec(
+                    select(PrinterTraySpool).where(
+                        PrinterTraySpool.printer_id == printer_id,
+                        PrinterTraySpool.spool_id == active_spool.id,
+                        PrinterTraySpool.ams_id >= 0,
+                    )
+                ).first()
+                if active_tray is not None:
+                    return None
             if not (filament_id or filament_type):
                 return active_spool
             filament = (

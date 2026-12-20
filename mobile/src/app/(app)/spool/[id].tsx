@@ -31,6 +31,7 @@ import {
   formatDate,
   formatError,
   formatPrice,
+  formatTraySlot,
   formatWeight,
   isLightColor,
   percent,
@@ -366,7 +367,11 @@ export default function SpoolDetailScreen() {
               <View style={styles.currentPrinterText}>
                 <AppText variant="label">{currentPrinter.name}</AppText>
                 <AppText variant="caption" muted>
-                  {currentPrinter.model ?? "Printer"}
+                  {formatTraySlot(spool.ams_id, spool.tray_id)
+                    ? `${formatTraySlot(spool.ams_id, spool.tray_id)} · ${
+                        currentPrinter.model ?? "Printer"
+                      }`
+                    : (currentPrinter.model ?? "Printer")}
                 </AppText>
               </View>
             </View>

@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { AppText } from "./ui/app-text";
 import { MetaLine } from "./ui/meta-line";
 import { ProgressBar } from "./ui/progress-bar";
-import { formatWeight, percent } from "@/lib/format";
+import { formatTraySlot, formatWeight, percent } from "@/lib/format";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { Filament, Spool } from "@/lib/types";
 
@@ -37,6 +37,7 @@ export function SpoolCard({
       : spool.source === "barcode"
         ? "Barcode"
         : null;
+  const trayLabel = formatTraySlot(spool.ams_id, spool.tray_id);
 
   return (
     <Pressable
@@ -112,7 +113,9 @@ export function SpoolCard({
             numberOfLines={1}
             style={styles.location}
           >
-            {printerName ?? "Not loaded"}
+            {printerName
+              ? `${printerName}${trayLabel ? ` · ${trayLabel}` : ""}`
+              : "Not loaded"}
           </AppText>
         </View>
       </View>

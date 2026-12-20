@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, select
 
+from app import crud
 from app.api.deps import SessionDep, get_current_user
 from app.models import (
     BarcodeConfirmRequest,
@@ -18,6 +19,7 @@ from app.models import (
     FilamentPublic,
     Message,
     Printer,
+    PrinterTraySpool,
     Spool,
     SpoolActivateRequest,
     SpoolCreate,
@@ -39,17 +41,32 @@ router = APIRouter(
 )
 
 
-def _unload_other_spools(
+def _delete_spool_trays(*, session: SessionDep, spool_ids: list[uuid.UUID]) -> None:
+    if not spool_ids:
+        return
+    rows = session.exec(
+        select(PrinterTraySpool).where(col(PrinterTraySpool.spool_id).in_(spool_ids))
+    ).all()
+    for row in rows:
+        session.delete(row)
+
+
+def _deactivate_other_spools(
     *, session: SessionDep, printer_id: uuid.UUID, keep_id: uuid.UUID
 ) -> None:
     others = session.exec(
-        select(Spool).where(Spool.printer_id == printer_id, col(Spool.id) != keep_id)
+        select(Spool).where(
+            Spool.printer_id == printer_id,
+            col(Spool.id) != keep_id,
+            col(Spool.active).is_(True),
+        )
     ).all()
     for spool in others:
         spool.active = False
-        spool.printer_id = None
-    # Flush the unload before the caller activates the new spool; the partial
-    # unique index checks each row as it is written.
+        session.add(spool)
+    # Flush the deactivation before the caller activates the target spool;
+    # the partial unique index checks each row as it is written, while
+    # preserving other trays seated on the printer.
     session.flush()
 
 
@@ -227,13 +244,14 @@ def _replay_barcode_spool(
             detail="request_id already used for a different barcode",
         )
     filament = session.get(Filament, spool.filament_id)
+    public = crud.spool_public(session=session, spool=spool)
     return BarcodeScanResult(
         found=filament is not None,
         code=spool.barcode or code,
         filament=FilamentPublic.model_validate(filament) if filament else None,
-        spool=SpoolPublic.model_validate(spool),
+        spool=public,
         created=False,
-        existing_spools=[SpoolPublic.model_validate(spool)],
+        existing_spools=[public],
     )
 
 
@@ -272,7 +290,8 @@ def read_spools(session: SessionDep, filament_id: uuid.UUID | None = None) -> An
         query = query.where(Spool.filament_id == filament_id)
     spools = session.exec(query.order_by(col(Spool.created_at).desc())).all()
     return SpoolsPublic(
-        data=[SpoolPublic.model_validate(s) for s in spools], count=len(spools)
+        data=crud.spools_public(session=session, spools=list(spools)),
+        count=len(spools),
     )
 
 
@@ -290,7 +309,7 @@ def read_active_spool(session: SessionDep, printer_id: uuid.UUID | None = None) 
     spool = session.exec(query).first()
     if not spool:
         raise HTTPException(status_code=404, detail="No active spool")
-    return spool
+    return crud.spool_public(session=session, spool=spool)
 
 
 @router.post("/scan/barcode", response_model=BarcodeScanResult)
@@ -332,6 +351,7 @@ def scan_barcode(payload: BarcodeScanRequest, session: SessionDep) -> Any:
         session.flush()
 
     existing = _existing_barcode_spools(session=session, code=code)
+    existing_public = crud.spools_public(session=session, spools=existing)
     if not payload.create:
         # Persist the weight reconciled for an already mapped product.
         session.commit()
@@ -339,9 +359,9 @@ def scan_barcode(payload: BarcodeScanRequest, session: SessionDep) -> Any:
             found=True,
             code=code,
             filament=FilamentPublic.model_validate(filament),
-            spool=SpoolPublic.model_validate(existing[0]) if existing else None,
+            spool=existing_public[0] if existing_public else None,
             created=False,
-            existing_spools=[SpoolPublic.model_validate(s) for s in existing],
+            existing_spools=existing_public,
         )
 
     try:
@@ -366,9 +386,9 @@ def scan_barcode(payload: BarcodeScanRequest, session: SessionDep) -> Any:
         found=True,
         code=code,
         filament=FilamentPublic.model_validate(filament),
-        spool=SpoolPublic.model_validate(spool),
+        spool=crud.spool_public(session=session, spool=spool),
         created=True,
-        existing_spools=[SpoolPublic.model_validate(s) for s in existing],
+        existing_spools=existing_public,
     )
 
 
@@ -421,7 +441,7 @@ def confirm_barcode(payload: BarcodeConfirmRequest, session: SessionDep) -> Any:
         found=True,
         code=code,
         filament=FilamentPublic.model_validate(filament),
-        spool=SpoolPublic.model_validate(spool),
+        spool=crud.spool_public(session=session, spool=spool),
         created=True,
     )
 
@@ -431,7 +451,7 @@ def read_spool(spool_id: uuid.UUID, session: SessionDep) -> Any:
     spool = session.get(Spool, spool_id)
     if not spool:
         raise HTTPException(status_code=404, detail="Spool not found")
-    return spool
+    return crud.spool_public(session=session, spool=spool)
 
 
 @router.post("/", response_model=SpoolPublic)
@@ -457,7 +477,7 @@ def create_spool(*, session: SessionDep, spool_in: SpoolCreate) -> Any:
             detail="Spool tag or barcode is already in use",
         )
     session.refresh(spool)
-    return spool
+    return crud.spool_public(session=session, spool=spool)
 
 
 @router.put("/{spool_id}", response_model=SpoolPublic)
@@ -479,12 +499,13 @@ def update_spool(
             status_code=422,
             detail="Load the spool into a printer before activating it",
         )
-    # Unload the previous active spool before applying active=True so the
-    # partial unique index never sees two active rows in one flush.
+    # Deactivate the previous active spool only when transitioning active=True
+    # so the partial unique index never sees two active rows in one flush,
+    # without disturbing other spools seated in AMS trays on the same printer.
     target_printer = update_dict.get("printer_id", spool.printer_id)
-    will_be_active = update_dict.get("active", spool.active)
-    if will_be_active and target_printer is not None:
-        _unload_other_spools(
+    activating = bool(update_dict.get("active")) and not spool.active
+    if activating and target_printer is not None:
+        _deactivate_other_spools(
             session=session, printer_id=target_printer, keep_id=spool.id
         )
     spool.sqlmodel_update(update_dict)
@@ -493,6 +514,7 @@ def update_spool(
         spool.remaining_unknown = False
     if "active" in update_dict and not spool.active:
         spool.printer_id = None
+        _delete_spool_trays(session=session, spool_ids=[spool.id])
     # Re-assert after applying the patch: the input may clear printer_id and
     # set active at the same time, which the pre-update check cannot see.
     if spool.active and spool.printer_id is None:
@@ -523,7 +545,7 @@ def update_spool(
             detail="Spool tag is already in use or another spool is active",
         )
     session.refresh(spool)
-    return spool
+    return crud.spool_public(session=session, spool=spool)
 
 
 @router.delete("/{spool_id}", response_model=Message)
@@ -531,9 +553,25 @@ def delete_spool(spool_id: uuid.UUID, session: SessionDep) -> Any:
     spool = session.get(Spool, spool_id)
     if not spool:
         raise HTTPException(status_code=404, detail="Spool not found")
+    _delete_spool_trays(session=session, spool_ids=[spool.id])
     session.delete(spool)
     session.commit()
     return Message(message="Spool deleted")
+
+
+@router.put("/{spool_id}/unload", response_model=SpoolPublic)
+def unload_spool(spool_id: uuid.UUID, session: SessionDep) -> Any:
+    """Remove a spool from its printer tray and clear its active flag."""
+    spool = session.get(Spool, spool_id)
+    if not spool:
+        raise HTTPException(status_code=404, detail="Spool not found")
+    _delete_spool_trays(session=session, spool_ids=[spool.id])
+    spool.active = False
+    spool.printer_id = None
+    session.add(spool)
+    session.commit()
+    session.refresh(spool)
+    return crud.spool_public(session=session, spool=spool)
 
 
 @router.put("/{spool_id}/activate", response_model=SpoolPublic)
@@ -549,9 +587,92 @@ def activate_spool(
     if not printer:
         raise HTTPException(status_code=404, detail="Printer not found")
 
-    already_active = spool.active and spool.printer_id == payload.printer_id
-    _unload_other_spools(
-        session=session, printer_id=payload.printer_id, keep_id=spool.id
+    legacy_slot = payload.ams_id is None and payload.tray_id is None
+    ams_id = -1 if legacy_slot else int(payload.ams_id or 0)
+    tray_id = 0 if legacy_slot else int(payload.tray_id or 0)
+
+    existing_row = session.exec(
+        select(PrinterTraySpool).where(PrinterTraySpool.spool_id == spool.id)
+    ).first()
+    already_active = (
+        spool.active
+        and spool.printer_id == payload.printer_id
+        and existing_row is not None
+        and existing_row.printer_id == payload.printer_id
+        and existing_row.ams_id == ams_id
+        and existing_row.tray_id == tray_id
+    )
+
+    # Unload only the previous occupant of this exact slot.
+    occupant_row = session.exec(
+        select(PrinterTraySpool).where(
+            PrinterTraySpool.printer_id == payload.printer_id,
+            PrinterTraySpool.ams_id == ams_id,
+            PrinterTraySpool.tray_id == tray_id,
+            col(PrinterTraySpool.spool_id) != spool.id,
+        )
+    ).first()
+    if occupant_row:
+        occupant = session.get(Spool, occupant_row.spool_id)
+        session.delete(occupant_row)
+        if occupant:
+            occupant.active = False
+            occupant.printer_id = None
+            session.add(occupant)
+
+    # Remove the spool's previous tray assignment before adding the new one.
+    old_rows = session.exec(
+        select(PrinterTraySpool).where(PrinterTraySpool.spool_id == spool.id)
+    ).all()
+    for old_row in old_rows:
+        session.delete(old_row)
+
+    other_spools = session.exec(
+        select(Spool).where(
+            Spool.printer_id == payload.printer_id,
+            col(Spool.id) != spool.id,
+        )
+    ).all()
+    if legacy_slot:
+        # Legacy single-spool activation keeps its old unloading behavior for
+        # non-AMS rolls, but preserves spools explicitly seated in AMS trays.
+        tray_rows = {
+            row.spool_id: row
+            for row in session.exec(
+                select(PrinterTraySpool).where(
+                    PrinterTraySpool.printer_id == payload.printer_id
+                )
+            ).all()
+        }
+        for other in other_spools:
+            other.active = False
+            other_row = tray_rows.get(other.id)
+            if other_row is not None and other_row.ams_id >= 0:
+                session.add(other)
+                continue
+            other.printer_id = None
+            if other_row is not None:
+                session.delete(other_row)
+            session.add(other)
+    else:
+        # Deactivating the other rolls preserves their printer_id and tray
+        # occupancy so multiple trays can stay loaded at once.
+        for other in other_spools:
+            if other.active:
+                other.active = False
+                session.add(other)
+
+    # Flush deactivations/deletes before writing the new active row and tray
+    # assignment; the partial unique index and tray constraints check each row.
+    session.flush()
+
+    session.add(
+        PrinterTraySpool(
+            printer_id=payload.printer_id,
+            ams_id=ams_id,
+            tray_id=tray_id,
+            spool_id=spool.id,
+        )
     )
     spool.printer_id = payload.printer_id
     spool.active = True
@@ -581,4 +702,4 @@ def activate_spool(
             },
             daemon=True,
         ).start()
-    return spool
+    return crud.spool_public(session=session, spool=spool)

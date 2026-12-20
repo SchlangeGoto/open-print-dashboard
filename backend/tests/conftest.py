@@ -12,6 +12,7 @@ from app.models import (
     AppSetting,
     Filament,
     Printer,
+    PrinterTraySpool,
     PrintJob,
     RefreshToken,
     Spool,
@@ -27,6 +28,7 @@ from tests.utils.utils import (
 
 CLEANUP_MODELS = (
     PrintJob,
+    PrinterTraySpool,
     Spool,
     Printer,
     Filament,

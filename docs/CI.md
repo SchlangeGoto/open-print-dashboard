@@ -20,12 +20,12 @@ This repository uses GitHub Actions for three kinds of work:
 | Lint Workflows | `.github/workflows/lint-workflows.yml` | Workflow changes, manual | Runs `actionlint` on GitHub Actions files |
 | Zizmor | `.github/workflows/zizmor.yml` | Every PR, push to `main`, manual | Security analysis of workflows (template injection, permissions, unpinned actions) |
 | OpenSSF Scorecard | `.github/workflows/scorecard.yml` | Push to `main`, weekly, branch-rule changes | Supply-chain posture; publishes SARIF |
-| Docker Build | `.github/workflows/docker-build.yml` | PRs touching Docker/Compose/dependency files, manual | Builds backend, frontend, demo and site images (no push) |
+| Docker Build | `.github/workflows/docker-build.yml` | PRs touching Docker/Compose/dependency files, manual | Builds backend, frontend, demo, site and updater images (no push) |
 | Test Docker Compose | `.github/workflows/test-docker-compose.yml` | Docker/Compose/dependency changes, manual | Validates the public/GHCR compose stacks, then builds and starts `compose.prod.yml` |
 | Dependency Review | `.github/workflows/dependency-review.yml` | Every PR | Blocks new dependencies with high-severity advisories |
 | CodeQL | `.github/workflows/codeql.yml` | Push/PR to `main`, weekly | JavaScript/TypeScript and Python security analysis |
 | Build Mobile APK | `.github/workflows/build-mobile-apk.yml` | Manual | Generates the native Android project and uploads a debug APK |
-| Release Containers | `.github/workflows/release-containers.yml` | Tags `v*`, manual | Tag runs require `docs/release-notes/vX.Y.Z.md` on `main`; a manual run from `main` skips that gate. Builds and pushes multi-arch backend, frontend, site, and demo images to GHCR |
+| Release Containers | `.github/workflows/release-containers.yml` | Tags `v*`, manual | Tag runs require `docs/release-notes/vX.Y.Z.md` on `main`; a manual run from `main` skips that gate. Builds and pushes multi-arch backend, frontend, site, demo, and updater images to GHCR |
 | Release Android | `.github/workflows/release-android.yml` | Tags `v*`, manual | Tag runs require the tag and `docs/release-notes/vX.Y.Z.md` on `main`, then attach the EAS signed APK to the GitHub Release; a manual run only uploads the APK artifact |
 | Deploy | `.github/workflows/deploy.yml` | Called by `Release Containers` for a plain `vX.Y.Z` tag, manual | SSH-deploys the dashboard and/or site from GHCR; disabled until the `DEPLOY_*` variables and secrets are configured |
 | Dependabot | `.github/dependabot.yml` | Weekly | npm, uv, GitHub Actions and Docker updates; npm updates are grouped |
@@ -166,7 +166,7 @@ GHCR publishing.
   `NEXT_PUBLIC_API_URL`, so the browser calls `/api/v1` on the same origin and
   Caddy proxies it to the backend.
 - **Container images**: `Release Containers` publishes backend, frontend, site,
-  and demo images to GHCR on `v*` tags. The dashboard stack uses
+  demo and updater images to GHCR on `v*` tags. The dashboard stack uses
   `compose.ghcr.yml`; the public site and demo use `compose.public.yml`.
 - **Mobile debug APK**: `Build Mobile APK` is manual and produces a debug APK
   for testing, not a store artifact.

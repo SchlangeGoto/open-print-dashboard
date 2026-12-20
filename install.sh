@@ -353,6 +353,11 @@ if [ "$EXISTING_ENV" = 1 ]; then
   # does not matter to Compose.
   retained=$(mktemp)
   grep -vE "^(${managed_pattern})=" .env > "$retained" || true
+  if grep -qxF '# COMPOSE_PROFILES=updater # auto-disabled: release had no updater image' "$retained"; then
+    # Previous install only disabled the sidecar because that release lacked an
+    # updater image; retry it on the new tag.
+    sed -i 's/^# COMPOSE_PROFILES=updater # auto-disabled: release had no updater image$/COMPOSE_PROFILES=updater/' "$retained"
+  fi
   managed_env > .env
   cat "$retained" >> .env
   rm -f "$retained"
@@ -415,7 +420,7 @@ if grep -qx 'COMPOSE_PROFILES=updater' .env; then
   fi
   rm -f "$probe_log"
   if [ "$pull_missing" = 1 ]; then
-    sed -i '/^COMPOSE_PROFILES=updater$/d' .env
+    sed -i 's/^COMPOSE_PROFILES=updater$/# COMPOSE_PROFILES=updater # auto-disabled: release had no updater image/' .env
     chmod 600 .env
     UPDATER_DISABLED=1
     yellow "$VERSION has no updater image; dashboard updates are disabled."

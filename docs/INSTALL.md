@@ -145,8 +145,10 @@ only the fixed updater image has it. The image accepts a single `X.Y.Z` tag and
 cannot run arbitrary commands.
 
 Releases before the updater image existed are installed without the sidecar. In
-that case the installer removes `COMPOSE_PROFILES=updater` and prints the manual
-update commands instead.
+that case the installer comments `COMPOSE_PROFILES=updater` out with an
+auto-disabled marker (so a later `--force` upgrade to a release with the image
+can re-enable it; delete that marker line to keep the sidecar off permanently)
+and prints the manual update commands instead.
 
 ### Manual fallback
 

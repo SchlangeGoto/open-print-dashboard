@@ -41,6 +41,9 @@ chown -hR "$READ_GID:$READ_GID" "$REQUEST_DIR" 2>/dev/null || true
 chmod 0700 "$REQUEST_DIR"
 rm -rf "$LOCK_DIR"
 rm -rf "$DATA_DIR"/.pre-update-*.sql "$REQUEST_DIR"/.request.*
+for f in "$READY_FILE" "$HEARTBEAT_FILE" "$QUEUE_LOCK"; do
+  [ ! -L "$f" ] || rm -f "$f"
+done
 # A staged Compose file only exists while an update is handing over; one
 # left here belongs to an update that aborted before it was installed.
 rm -f "$PROJECT_DIR"/.compose.ghcr.yml.*

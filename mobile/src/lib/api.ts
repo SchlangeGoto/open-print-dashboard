@@ -160,7 +160,7 @@ export async function testServerConnection(input: string): Promise<string> {
     const data = await res.json().catch(() => null);
     if (data !== true) {
       throw new Error(
-        "That address is reachable, but it does not look like an Open Print Dashboard server.",
+        "That address is reachable, but it does not look like an OpenPrintDash server.",
       );
     }
     return baseUrl;

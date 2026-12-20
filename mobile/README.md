@@ -1,6 +1,6 @@
-# Open Print Dashboard — mobile
+# OpenPrintDash — mobile
 
-Native Expo client for Open Print Dashboard. It talks to the same FastAPI
+Native Expo client for OpenPrintDash. It talks to the same FastAPI
 backend as the web app and shares its barcode catalog, spool inventory, and
 refresh-token auth.
 
@@ -130,7 +130,7 @@ system is documented in [`DESIGN.md`](DESIGN.md); the source of truth is
 - shadcn-like radii: 14px cards, 10px buttons and inputs, continuous curves
 - hairline shelf rows on Spools and rack rows on Printers instead of stacked
   cards; the loaded spool is pulled forward with an emerald tint
-- the same disc mark and “Open Print” wordmark on the main screens
+- the same spool mark and “OpenPrintDash” wordmark on the main screens
 
 ## Project structure
 

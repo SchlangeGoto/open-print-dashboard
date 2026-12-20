@@ -9,6 +9,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -36,6 +37,10 @@ import { TAB_BAR_HEIGHT } from "@/lib/layout";
 import { radius, spacing, useTheme } from "@/lib/theme";
 import type { BarcodeScanResult } from "@/lib/types";
 import { newRequestId } from "@/lib/id";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
+
+const SUCCESS_FLASH_PEAK_OPACITY = 0.38;
+const SUCCESS_FLASH_DURATION_MS = 200;
 
 export default function ScanScreen() {
   const { api } = useAuth();
@@ -56,6 +61,10 @@ export default function ScanScreen() {
   const typeRef = useRef<string | null>(null);
   const intentRef = useRef<{ code: string; requestId: string } | null>(null);
   const addIntentRef = useRef<{ code: string; requestId: string } | null>(null);
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  const [flashOpacity] = useState(() => new Animated.Value(0));
+  const flashAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
   const [focused, setFocused] = useState(false);
   const [previewReady, setPreviewReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -78,6 +87,39 @@ export default function ScanScreen() {
     }
   }, [permission, requestPermission]);
 
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+    if (reducedMotion) {
+      flashAnimationRef.current?.stop();
+      flashAnimationRef.current = null;
+      flashOpacity.setValue(0);
+    }
+  }, [reducedMotion, flashOpacity]);
+
+  useEffect(() => {
+    return () => {
+      flashAnimationRef.current?.stop();
+      flashAnimationRef.current = null;
+    };
+  }, []);
+
+  function triggerSuccessFlash() {
+    if (reducedMotionRef.current) return;
+    flashAnimationRef.current?.stop();
+    flashOpacity.setValue(SUCCESS_FLASH_PEAK_OPACITY);
+    const animation = Animated.timing(flashOpacity, {
+      toValue: 0,
+      duration: SUCCESS_FLASH_DURATION_MS,
+      useNativeDriver: true,
+    });
+    flashAnimationRef.current = animation;
+    animation.start(() => {
+      if (flashAnimationRef.current === animation) {
+        flashAnimationRef.current = null;
+      }
+    });
+  }
+
   useFocusEffect(
     useCallback(() => {
       focusedRef.current = true;
@@ -89,6 +131,9 @@ export default function ScanScreen() {
         typeRef.current = null;
         intentRef.current = null;
         addIntentRef.current = null;
+        flashAnimationRef.current?.stop();
+        flashAnimationRef.current = null;
+        flashOpacity.setValue(0);
         setFocused(false);
         setPreviewReady(false);
         setTorch(false);
@@ -98,7 +143,7 @@ export default function ScanScreen() {
         setManual("");
         setManualOpen(false);
       };
-    }, []),
+    }, [flashOpacity]),
   );
 
   async function handleCode(raw: string, type?: string) {
@@ -140,6 +185,7 @@ export default function ScanScreen() {
         };
         resultRef.current = normalized;
         setResult(normalized);
+        triggerSuccessFlash();
         void Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Success,
         );
@@ -175,6 +221,7 @@ export default function ScanScreen() {
       };
       resultRef.current = normalized;
       setResult(normalized);
+      triggerSuccessFlash();
       void Haptics.notificationAsync(
         Haptics.NotificationFeedbackType.Success,
       );
@@ -219,6 +266,7 @@ export default function ScanScreen() {
       };
       resultRef.current = normalized;
       setResult(normalized);
+      triggerSuccessFlash();
       void Haptics.notificationAsync(
         Haptics.NotificationFeedbackType.Success,
       );
@@ -372,6 +420,17 @@ export default function ScanScreen() {
               ) : null}
             </View>
           )}
+
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: theme.colors.accent,
+                opacity: flashOpacity,
+              },
+            ]}
+          />
 
           {cameraActive ? (
             <View pointerEvents="none" style={styles.scanFrame}>

@@ -9,7 +9,7 @@ export function BrandLockup({ size = 64 }: { size?: number }) {
     <View style={styles.wrap}>
       <BrandMark size={size} />
       <AppText variant="micro" muted>
-        Open Print
+        OpenPrintDash
       </AppText>
     </View>
   );

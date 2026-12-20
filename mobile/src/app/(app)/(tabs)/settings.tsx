@@ -52,7 +52,7 @@ export default function SettingsScreen() {
   const version = Constants.expoConfig?.version ?? "0.1.0";
   const build = getBuildInfo();
   const diagnostics = [
-    `Open Print Dashboard ${version}`,
+    `OpenPrintDash ${version}`,
     `Build: ${build.buildTag}`,
     `Runtime: ${build.runtime}`,
     `Execution environment: ${build.executionEnvironment}`,
@@ -447,7 +447,7 @@ export default function SettingsScreen() {
           </View>
           <View style={styles.aboutRow}>
             <AppText variant="body" muted>
-              Open Print Dashboard
+              OpenPrintDash
             </AppText>
             <AppText variant="caption" muted>
               v{version}

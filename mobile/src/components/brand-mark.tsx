@@ -1,13 +1,13 @@
-import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, View } from "react-native";
 
+import { SpoolMark } from "./spool-mark";
 import { useTheme } from "@/lib/theme";
 
 interface BrandMarkProps {
   size?: number;
 }
 
-/** Matches the disc mark used in the dashboard sidebar and auth screens. */
+/** Matches the spool mark used in the dashboard sidebar and auth screens. */
 export function BrandMark({ size = 56 }: BrandMarkProps) {
   const theme = useTheme();
 
@@ -25,7 +25,7 @@ export function BrandMark({ size = 56 }: BrandMarkProps) {
         },
       ]}
     >
-      <Ionicons name="disc" size={size * 0.5} color={theme.colors.accentText} />
+      <SpoolMark size={size * 0.5} color={theme.colors.accentText} />
     </View>
   );
 }

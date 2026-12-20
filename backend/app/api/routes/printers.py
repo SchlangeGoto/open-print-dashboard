@@ -10,6 +10,13 @@ from sqlmodel import Field, SQLModel
 from app import crud
 from app.api.deps import SessionDep, get_current_user
 from app.core.bambu_exceptions import CloudflareError, NotLoggedInError
+from app.core.config import settings
+from app.core.demo_seed import (
+    demo_cloud_devices,
+    demo_cloud_statuses,
+    demo_firmware,
+    demo_print_tasks,
+)
 from app.models import (
     Message,
     Printer,
@@ -43,6 +50,8 @@ class PrintControlRequest(SQLModel):
 
 
 def _cloud_devices() -> list[dict[str, Any]]:
+    if settings.DEMO_MODE:
+        return demo_cloud_devices()
     try:
         return printer_service.cloud_client.get_devices()
     except NotLoggedInError:
@@ -151,11 +160,17 @@ def reconnect_printers() -> Any:
 
 @router.get("/tasks")
 def get_tasks(limit: int = Query(default=20, ge=1, le=1000)) -> Any:
+    if settings.DEMO_MODE:
+        return demo_print_tasks(limit)
     return printer_service.cloud_client.get_print_tasks(limit)
 
 
 @router.get("/cover/{cover_url:path}")
 def get_cover(cover_url: str) -> Any:
+    if settings.DEMO_MODE:
+        # Synthetic tasks have no cover URLs, and the demo must not proxy
+        # arbitrary outbound image downloads.
+        raise HTTPException(status_code=404, detail="Cover image not found")
     image = printer_service.cloud_client.download_cover_image(cover_url)
     if image is None:
         raise HTTPException(status_code=404, detail="Cover image not found")
@@ -171,6 +186,8 @@ def get_cloud_account() -> Any:
     unreachable. This endpoint lets the UI distinguish "no printers" from
     "not signed in", a Cloudflare block, or a network failure.
     """
+    if settings.DEMO_MODE:
+        return CloudStatus(logged_in=True)
     try:
         printer_service.cloud_client.get_devices()
     except NotLoggedInError:
@@ -185,21 +202,29 @@ def get_cloud_account() -> Any:
 
 @router.get("/cloud/status")
 def get_cloud_status() -> Any:
+    if settings.DEMO_MODE:
+        return demo_cloud_statuses()
     return printer_service.cloud_client.get_cloud_print_status()
 
 
 @router.get("/projects")
 def get_projects() -> Any:
+    if settings.DEMO_MODE:
+        return []
     return printer_service.cloud_client.get_projects()
 
 
 @router.get("/projects/{project_id}")
 def get_project(project_id: str) -> Any:
+    if settings.DEMO_MODE:
+        raise HTTPException(status_code=404, detail="Project not found")
     return printer_service.cloud_client.get_project(project_id)
 
 
 @router.get("/messages")
 def get_messages() -> Any:
+    if settings.DEMO_MODE:
+        return []
     return printer_service.cloud_client.get_messages()
 
 
@@ -291,6 +316,10 @@ def control_print(
     printer = crud.get_printer(session=session, printer_id=printer_id)
     if not printer:
         raise HTTPException(status_code=404, detail="Printer not found")
+    if settings.DEMO_MODE:
+        # Shared demo: acknowledge the control action without touching Bambu.
+        logger.info("Demo mode: print %s acknowledged for %s", action, printer.serial)
+        return Message(message=f"Print {action} sent (demo mode)")
     client = printer_service.get_client(printer.serial)
     if client is None or not client.is_configured:
         raise HTTPException(status_code=409, detail="Printer is not connected")
@@ -329,9 +358,14 @@ def control_print(
 def get_printer_tasks(
     serial: str, limit: int = Query(default=20, ge=1, le=1000)
 ) -> Any:
+    if settings.DEMO_MODE:
+        tasks = [task for task in demo_print_tasks() if task["deviceId"] == serial]
+        return tasks[:limit]
     return printer_service.cloud_client.get_print_tasks_for_printer(serial, limit)
 
 
 @router.get("/{serial}/firmware")
 def get_printer_firmware(serial: str) -> Any:
+    if settings.DEMO_MODE:
+        return demo_firmware()
     return printer_service.cloud_client.get_firmware_info(serial)

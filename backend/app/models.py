@@ -611,6 +611,10 @@ class SetupStatus(SQLModel):
     # Public: enough for the login/setup routing decision.
     user_created: bool
     setup_complete: bool
+    # Populated only when the server is running the public demo backend.
+    demo_mode: bool = False
+    demo_email: str | None = None
+    demo_password: str | None = None
 
 
 class SetupProgress(SetupStatus):

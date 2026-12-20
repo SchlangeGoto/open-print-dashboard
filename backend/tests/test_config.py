@@ -70,3 +70,12 @@ def test_rejects_short_bambu_credentials_key(tmp_path: Path) -> None:
             SECRET_KEY="a" * 64,
             BAMBU_CREDENTIALS_KEY="too-short",
         )
+
+
+def test_demo_settings_accept_the_default_demo_password(tmp_path: Path) -> None:
+    settings = _settings(tmp_path, DEMO_MODE=True)
+
+    assert settings.DEMO_MODE is True
+    assert str(settings.DEMO_USER_EMAIL) == "demo@openprintdash.app"
+    assert settings.DEMO_USER_PASSWORD == "demo-openprintdash"
+    assert len(settings.SECRET_KEY) == 64

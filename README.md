@@ -50,6 +50,13 @@ spool inventory, print history and material cost — on your own hardware.
 The native companion is built with Expo. It scans Bambu box barcodes and reads
 the same inventory as the dashboard. The web dashboard stays complete without it.
 
+To try the native app against the public demo, choose **My own server** and enter
+`https://demo.openprintdash.app`. The login screen detects the demo backend and
+shows the demo credentials with a **Fill demo credentials** button. Web
+visitors to the same URL still get the quick in-browser sandbox; the demo
+container proxies `/api/*` to a real seeded backend for the app. See
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md#public-site-and-demo).
+
 <p align="center">
   <img src="docs/assets/readme/app-spools.jpg" alt="Spool inventory on the native app" width="240" />
   <img src="docs/assets/readme/app-spool.jpg" alt="Spool detail on the native app" width="240" />
@@ -121,8 +128,11 @@ Open <http://localhost:3000> and follow the setup wizard:
 Create account  →  Connect Bambu Lab  →  Add printer
 ```
 
-> **Just looking?** The [live demo](https://demo.openprintdash.app) runs the real
-> dashboard with seeded data and no backend.
+> **Just looking?** The [live demo](https://demo.openprintdash.app) opens the
+> dashboard with seeded browser-side data. The same hostname also serves a
+> real seeded `/api/v1` demo backend for the native app: enter
+> `https://demo.openprintdash.app` in the app's normal server URL flow and
+> sign in with the credentials shown on the login screen.
 
 ### Finding the serial number
 

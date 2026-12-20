@@ -10,6 +10,8 @@ from app.api.deps import (
     CurrentUser,
     SessionDep,
     get_current_active_superuser,
+    is_demo_account,
+    reject_in_demo_mode,
 )
 from app.core.config import settings
 from app.core.security import get_password_hash, verify_password
@@ -55,7 +57,12 @@ def read_users(session: SessionDep, skip: int = 0, limit: int = 100) -> Any:
 
 
 @router.post(
-    "/", dependencies=[Depends(get_current_active_superuser)], response_model=UserPublic
+    "/",
+    dependencies=[
+        Depends(get_current_active_superuser),
+        Depends(reject_in_demo_mode),
+    ],
+    response_model=UserPublic,
 )
 def create_user(*, session: SessionDep, user_in: UserCreate) -> Any:
     """
@@ -119,14 +126,18 @@ def register_user(session: SessionDep, user_in: UserRegister) -> Any:
     return user
 
 
-@router.patch("/me", response_model=UserPublic)
+@router.patch(
+    "/me",
+    dependencies=[Depends(reject_in_demo_mode)],
+    response_model=UserPublic,
+)
 def update_user_me(
     *, session: SessionDep, user_in: UserUpdateMe, current_user: CurrentUser
 ) -> Any:
     """
     Update own user.
     """
-    if user_in.email:
+    if user_in.email and user_in.email != current_user.email:
         existing_user = crud.get_user_by_email(session=session, email=user_in.email)
         if existing_user and existing_user.id != current_user.id:
             raise HTTPException(
@@ -147,6 +158,8 @@ def update_password_me(
     """
     Update own password.
     """
+    if is_demo_account(current_user):
+        raise HTTPException(status_code=403, detail="Disabled in demo mode")
     verified, _ = verify_password(body.current_password, current_user.hashed_password)
     if not verified:
         raise HTTPException(status_code=400, detail="Incorrect password")
@@ -175,6 +188,8 @@ def delete_user_me(session: SessionDep, current_user: CurrentUser) -> Any:
     """
     Delete own user.
     """
+    if is_demo_account(current_user):
+        raise HTTPException(status_code=403, detail="Disabled in demo mode")
     if current_user.is_superuser:
         raise HTTPException(
             status_code=403, detail="Super users are not allowed to delete themselves"
@@ -205,7 +220,10 @@ def read_user_by_id(
 
 @router.patch(
     "/{user_id}",
-    dependencies=[Depends(get_current_active_superuser)],
+    dependencies=[
+        Depends(get_current_active_superuser),
+        Depends(reject_in_demo_mode),
+    ],
     response_model=UserPublic,
 )
 def update_user(*, session: SessionDep, user_id: uuid.UUID, user_in: UserUpdate) -> Any:
@@ -227,7 +245,13 @@ def update_user(*, session: SessionDep, user_id: uuid.UUID, user_in: UserUpdate)
     return crud.update_user(session=session, db_user=db_user, user_in=user_in)
 
 
-@router.delete("/{user_id}", dependencies=[Depends(get_current_active_superuser)])
+@router.delete(
+    "/{user_id}",
+    dependencies=[
+        Depends(get_current_active_superuser),
+        Depends(reject_in_demo_mode),
+    ],
+)
 def delete_user(
     session: SessionDep, current_user: CurrentUser, user_id: uuid.UUID
 ) -> Message:

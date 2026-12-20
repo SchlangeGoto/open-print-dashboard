@@ -4,6 +4,7 @@ from typing import Any
 import requests
 from sqlmodel import Session, col, delete, select
 
+from app.core.config import settings
 from app.core.db import engine
 from app.models import PushToken, User
 
@@ -22,6 +23,8 @@ def send_push_to_all(
     The dashboard is single-tenant, so every active account may see a print.
     Failures are logged and never block the print path.
     """
+    if settings.DEMO_MODE:
+        return 0
     try:
         with Session(engine) as session:
             tokens = session.exec(

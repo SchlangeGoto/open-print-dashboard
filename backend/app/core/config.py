@@ -60,13 +60,27 @@ class Settings(BaseSettings):
         database_url = str(value)
         for scheme in ("postgres://", "postgresql://"):
             if database_url.startswith(scheme):
-                return database_url.replace(scheme, "postgresql+psycopg://", 1)
+                database_url = database_url.replace(scheme, "postgresql+psycopg://", 1)
+                break
+        # psycopg returns bytes for text columns on SQL_ASCII databases, which
+        # breaks SQLAlchemy's server-version probe and string handling. Ask the
+        # server for UTF8 client encoding; it is a no-op on UTF8 databases.
+        if "client_encoding=" not in database_url:
+            separator = "&" if "?" in database_url else "?"
+            database_url = f"{database_url}{separator}client_encoding=utf8"
         return database_url
 
     # Optional bootstrap of the first superuser. When unset, the setup wizard
     # creates the first account instead.
     FIRST_SUPERUSER: EmailStr | None = None
     FIRST_SUPERUSER_PASSWORD: str | None = None
+
+    # Public demo deployment. Seeds a demo account and synthetic dataset,
+    # serves synthetic printer status, and disables outbound Bambu Cloud and
+    # updater actions. Never enable this on a real self-hosted instance.
+    DEMO_MODE: bool = False
+    DEMO_USER_EMAIL: EmailStr = "demo@openprintdash.app"
+    DEMO_USER_PASSWORD: str = "demo-openprintdash"
 
     # Used by the test suite to create a non-superuser account.
     EMAIL_TEST_USER: EmailStr = "test@example.com"
@@ -141,6 +155,12 @@ class Settings(BaseSettings):
             raise ValueError("SECRET_KEY must be at least 32 characters")
         if self.BAMBU_CREDENTIALS_KEY and len(self.BAMBU_CREDENTIALS_KEY) < 32:
             raise ValueError("BAMBU_CREDENTIALS_KEY must be at least 32 characters")
+        # The demo password is a public, intentionally weak credential for the
+        # shared demo deployment. Production settings reject weak credentials,
+        # but demo mode deliberately allows this one. Still require it to be
+        # usable by the account model, which accepts 8-128 characters.
+        if self.DEMO_MODE and not (8 <= len(self.DEMO_USER_PASSWORD) <= 128):
+            raise ValueError("DEMO_USER_PASSWORD must be between 8 and 128 characters")
         return self
 
     @computed_field  # type: ignore[prop-decorator]

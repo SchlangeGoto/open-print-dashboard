@@ -11,7 +11,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import SQLModel
 
-from app.api.deps import get_current_active_superuser
+from app.api.deps import get_current_active_superuser, reject_in_demo_mode
 from app.core.config import settings
 
 logger = logging.getLogger("uvicorn.error")
@@ -128,6 +128,14 @@ def _read_updater_status() -> dict[str, str]:
 @router.get("/update", response_model=UpdateStatus)
 def read_update_status() -> Any:
     current = settings.APP_VERSION
+    if settings.DEMO_MODE:
+        return UpdateStatus(
+            current_version=current,
+            update_available=False,
+            updater_available=False,
+            state="unavailable",
+            message="Demo mode does not update itself.",
+        )
     latest, url = _latest_release()
     status = _read_updater_status()
     updater_available = bool(status) and status.get("state") != "stale"
@@ -148,7 +156,11 @@ def read_update_status() -> Any:
     )
 
 
-@router.post("/update", response_model=UpdateStatus)
+@router.post(
+    "/update",
+    response_model=UpdateStatus,
+    dependencies=[Depends(reject_in_demo_mode)],
+)
 def request_update(payload: UpdateRequest) -> Any:
     tag = payload.tag.strip().lstrip("v")
     if not _TAG_RE.fullmatch(tag):

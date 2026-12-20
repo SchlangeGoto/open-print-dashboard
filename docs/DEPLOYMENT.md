@@ -118,6 +118,8 @@ derives it from `DOMAIN`.
 | `UPDATER_REFRESH_CONFIG` | Default `1`. A dashboard update refreshes and validates `compose.ghcr.yml` from the target tag; set `0` to keep the installed file |
 | `NEXT_PUBLIC_API_URL` | Source-build only. **Build-time** value; rebuild after changing it |
 | `FRONTEND_HOST` | Backend CORS allowlist. Set it to the public frontend URL; `.env.example` defaults to localhost |
+| `DEMO_MODE` | Demo only. Seeds the demo account/dataset, serves synthetic printer state and disables outbound Bambu Cloud/updater actions. Never enable on a real instance |
+| `DEMO_USER_EMAIL`, `DEMO_USER_PASSWORD` | Demo login credentials advertised on the login screen when `DEMO_MODE=true` |
 | `SMTP_*`, `EMAILS_FROM_EMAIL` | Optional. If you are not using SMTP, set `EMAILS_FROM_EMAIL=` and `SMTP_HOST=` empty to skip email |
 
 The backend uses a single process because printer connections and the pending
@@ -308,13 +310,43 @@ run.
 ## Public site and demo
 
 `site/` is a static Next.js export. `frontend/` can run as a standalone demo
-with `NEXT_PUBLIC_DEMO_MODE=true`. `Release Containers` publishes both as
-images, and `compose.public.yml` runs them as two services on one host:
+with `NEXT_PUBLIC_DEMO_MODE=true` (instant in-browser mock for web visitors).
+`Release Containers` publishes both as images, and `compose.public.yml` runs
+them alongside a real seeded FastAPI demo backend so the native app can connect
+through its normal server URL flow:
 
 | Service | Container port | Host binding |
 | --- | --- | --- |
 | `site` | 8080 | `${SITE_BIND:-127.0.0.1}:${SITE_PORT:-8080}` |
 | `demo` | 3000 | `${DEMO_BIND:-127.0.0.1}:${DEMO_PORT:-3000}` |
+| `demo-backend` | 8000 | none — internal Compose network only |
+| `demo-db` | 5432 | none — internal Compose network only |
+
+`demo-backend` runs the published backend image with `DEMO_MODE=true`. On every
+start it idempotently seeds the demo superuser, three synthetic printers
+(`DEMO-X1C-0001`, `DEMO-P1S-0002`, `DEMO-A1M-0003`), filaments, spools with
+barcodes/RFID tags, recent prints and filament-usage rows. Printer status and
+AMS trays are synthetic; outbound Bambu Cloud auth/connections, updater
+requests, demo-account changes and setup completion are blocked with HTTP 403.
+`demo-db` is PostgreSQL 16 and `demo-backend` has no host port.
+
+The demo image bakes `NEXT_PUBLIC_DEMO_MODE=true`, while `compose.public.yml`
+sets `BACKEND_INTERNAL_URL=http://demo-backend:8000` at runtime. Its Next.js
+server keeps the in-browser sandbox for web visitors and proxies `/api/*` at
+runtime via `app/api/[...path]/route.ts` to the real backend on the same
+origin, so no extra reverse-proxy rule is needed for
+`https://demo.openprintdash.app/api/v1/...`.
+
+To connect the mobile app to the public demo, use the normal **My own server**
+flow and enter `https://demo.openprintdash.app` (no extra demo button). The
+login screen calls `/api/v1/setup/status`, sees `demo_mode: true`, and shows
+the demo email/password with a **Fill demo credentials** button. The defaults
+are `DEMO_USER_EMAIL=demo@openprintdash.app` and
+`DEMO_USER_PASSWORD=demo-openprintdash`; override them in the `.env` next to
+`compose.public.yml` if needed. `DEMO_SECRET_KEY` is optional; when empty, the
+backend generates and persists one in the `demo_backend_data` volume. The
+internal database password defaults to `DEMO_POSTGRES_PASSWORD` (or a
+demo-only default) and is not reachable from the host.
 
 No reverse proxy is bundled. The proxy already running on the host terminates
 TLS and forwards each hostname to its port.
@@ -368,7 +400,10 @@ The site image bakes `NEXT_PUBLIC_DEMO_URL` at build time (default
 site image with the matching `--build-arg NEXT_PUBLIC_DEMO_URL=...`.
 
 For local testing, `docker compose -f compose.public.yml up -d` serves the site
-at `http://127.0.0.1:8080` and the demo at `http://127.0.0.1:3000`.
+at `http://127.0.0.1:8080` and the demo at `http://127.0.0.1:3000`. The seeded
+API is reachable on the same origin at `http://127.0.0.1:3000/api/v1/` (for
+example `GET /api/v1/utils/health-check/` returns `true` and
+`GET /api/v1/setup/status` advertises `demo_mode: true`).
 
 There is no Vercel or Cloudflare dependency. The site and demo are self-hosted.
 

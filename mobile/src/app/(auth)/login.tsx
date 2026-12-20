@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useLocalSearchParams, useRouter, type Href } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -22,7 +22,7 @@ import { formatError } from "@/lib/format";
 import { radius, spacing, useTheme } from "@/lib/theme";
 
 export default function LoginScreen() {
-  const { status, serverUrl, login } = useAuth();
+  const { api, status, serverUrl, login } = useAuth();
   const { next } = useLocalSearchParams<{ next?: string }>();
   const router = useRouter();
   const target = (next && next.startsWith("/") ? next : "/") as Href;
@@ -33,6 +33,42 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [demoCredentials, setDemoCredentials] = useState<{
+    serverUrl: string;
+    email: string;
+    password: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (status !== "logged-out" || !serverUrl) return;
+    let cancelled = false;
+    api
+      .getSetupStatus()
+      .then((data) => {
+        if (cancelled) return;
+        if (data.demo_mode && data.demo_email && data.demo_password) {
+          setDemoCredentials({
+            serverUrl,
+            email: data.demo_email,
+            password: data.demo_password,
+          });
+        } else {
+          setDemoCredentials(null);
+        }
+      })
+      // Setup status is only a convenience hint; the login form still works.
+      .catch(() => {
+        if (!cancelled) setDemoCredentials(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, serverUrl, status]);
+
+  const activeDemoCredentials =
+    demoCredentials && demoCredentials.serverUrl === serverUrl
+      ? demoCredentials
+      : null;
 
   if (status === "needs-server") {
     return <Redirect href="/server-setup" />;
@@ -152,6 +188,56 @@ export default function LoginScreen() {
             </View>
           ) : null}
 
+          {activeDemoCredentials ? (
+            <View
+              style={[
+                styles.demoBox,
+                {
+                  backgroundColor: theme.colors.surfaceAlt,
+                  borderColor: theme.colors.border,
+                },
+              ]}
+            >
+              <View style={styles.demoHeader}>
+                <Ionicons
+                  name="flask-outline"
+                  size={16}
+                  color={theme.colors.accentText}
+                />
+                <AppText variant="label">Demo server credentials</AppText>
+              </View>
+              <AppText variant="caption" muted>
+                This server has seeded demo data. Sign in with:
+              </AppText>
+              <View style={styles.demoRow}>
+                <AppText variant="caption" muted>
+                  Email
+                </AppText>
+                <AppText variant="mono" selectable style={styles.demoValue}>
+                  {activeDemoCredentials.email}
+                </AppText>
+              </View>
+              <View style={styles.demoRow}>
+                <AppText variant="caption" muted>
+                  Password
+                </AppText>
+                <AppText variant="mono" selectable style={styles.demoValue}>
+                  {activeDemoCredentials.password}
+                </AppText>
+              </View>
+              <AppButton
+                title="Fill demo credentials"
+                variant="secondary"
+                size="sm"
+                onPress={() => {
+                  setEmail(activeDemoCredentials.email);
+                  setPassword(activeDemoCredentials.password);
+                  setError(null);
+                }}
+              />
+            </View>
+          ) : null}
+
           <AppButton title="Sign in" loading={busy} onPress={handleLogin} />
         </Card>
 
@@ -215,5 +301,27 @@ const styles = StyleSheet.create({
   serverRow: {
     alignItems: "center",
     gap: spacing.xs,
+  },
+  demoBox: {
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    borderCurve: "continuous",
+    padding: spacing.md,
+  },
+  demoHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  demoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  demoValue: {
+    flexShrink: 1,
+    textAlign: "right",
   },
 });

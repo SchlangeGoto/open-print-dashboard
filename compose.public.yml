@@ -1,13 +1,19 @@
 # Public marketing site and demo, served from published GHCR images.
 name: openprint-public
 #
-# No reverse proxy is bundled. Both containers publish on loopback by default;
-# set SITE_BIND and DEMO_BIND to the host's LAN IP when the proxy runs on
-# another machine. The proxy terminates TLS and forwards each hostname to its
+# No reverse proxy is bundled. All published containers bind on loopback by
+# default; set SITE_BIND and DEMO_BIND to the host's LAN IP when the proxy runs
+# on another machine. The proxy terminates TLS and forwards each hostname to its
 # port:
 #
 #   openprintdash.app      -> 127.0.0.1:8080
 #   demo.openprintdash.app -> 127.0.0.1:3000
+#
+# The demo container serves the in-browser sandbox to web visitors and proxies
+# /api/* to the real seeded demo backend (`demo-backend`). The mobile app points
+# at https://demo.openprintdash.app in its normal server URL flow and reaches
+# the same backend through that proxy. The database and backend stay on an
+# internal Compose network with no host ports.
 #
 #   export IMAGE_PREFIX=ghcr.io/schlangegoto/open-print-dashboard
 #   export IMAGE_TAG=0.2.0
@@ -22,10 +28,81 @@ services:
       # runs on another machine.
       - "${SITE_BIND:-127.0.0.1}:${SITE_PORT:-8080}:8080"
 
+  demo-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=demo
+      - POSTGRES_PASSWORD=${DEMO_POSTGRES_PASSWORD:-demo-openprintdashboard}
+      - POSTGRES_DB=demo
+    volumes:
+      - demo_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - demo-internal
+
+  demo-backend:
+    image: ${IMAGE_PREFIX:-ghcr.io/schlangegoto/open-print-dashboard}/backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      demo-db:
+        condition: service_healthy
+        restart: true
+    environment:
+      - PROJECT_NAME=OpenPrintDashboard Demo
+      - DEMO_MODE=true
+      - DEMO_USER_EMAIL=${DEMO_USER_EMAIL:-demo@openprintdash.app}
+      - DEMO_USER_PASSWORD=${DEMO_USER_PASSWORD:-demo-openprintdash}
+      - FRONTEND_HOST=${DEMO_FRONTEND_HOST:-https://demo.openprintdash.app}
+      - API_V1_STR=/api/v1
+      - SECRET_KEY=${DEMO_SECRET_KEY:-}
+      - SECRET_KEY_FILE=
+      - DATABASE_URL=postgresql://demo:${DEMO_POSTGRES_PASSWORD:-demo-openprintdashboard}@demo-db:5432/demo
+      - BAMBU_CLOUD_MQTT_HOST=${BAMBU_CLOUD_MQTT_HOST:-us.mqtt.bambulab.com}
+      - BAMBU_CLOUD_MQTT_PORT=${BAMBU_CLOUD_MQTT_PORT:-8883}
+      - EMAILS_FROM_EMAIL=
+      - SMTP_HOST=
+    volumes:
+      - demo_backend_data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/utils/health-check/')\"",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - demo-internal
+
   demo:
     image: ${IMAGE_PREFIX:-ghcr.io/schlangegoto/open-print-dashboard}/demo:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    depends_on:
+      demo-backend:
+        condition: service_healthy
+        restart: true
+    environment:
+      - BACKEND_INTERNAL_URL=http://demo-backend:8000
     ports:
       # Loopback by default. Set DEMO_BIND to the host's LAN IP when the proxy
       # runs on another machine.
       - "${DEMO_BIND:-127.0.0.1}:${DEMO_PORT:-3000}:3000"
+    networks:
+      - default
+      - demo-internal
+
+networks:
+  demo-internal:
+    internal: true
+
+volumes:
+  demo_postgres_data:
+  demo_backend_data:

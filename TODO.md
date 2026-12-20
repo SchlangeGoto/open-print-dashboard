@@ -25,10 +25,6 @@ Open items only. Hosted/multi-tenancy and billing work live in the private
 - **M-09** — Self-hosted QR pairing: dashboard Settings generates a short-lived
   QR (server URL + one-time token); the phone scans it to configure the server
   and sign in. Include expiry, revocation and audit logging.
-- **M-10** — Verify hosted mobile login end to end: subscribe, accept the owner
-  invite and set a password on the web, then sign in on the phone in Cloud mode
-  and confirm tenant selection and data work. Document the remaining production
-  config (Stripe, SMTP, DNS, secrets).
 
 ## Backend / filament accounting
 

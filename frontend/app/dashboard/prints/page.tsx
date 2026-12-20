@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { LoadingCrossfade } from "@/components/ui/loading-crossfade";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -223,16 +224,16 @@ export default function PrintsPage() {
     );
   }
 
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-7 w-32" />
-        <Skeleton className="h-96 rounded-xl" />
-      </div>
-    );
-  }
-
   return (
+    <LoadingCrossfade
+      loading={loading}
+      skeleton={
+        <div className="space-y-4">
+          <Skeleton className="h-7 w-32" />
+          <Skeleton className="h-96 rounded-xl" />
+        </div>
+      }
+    >
     <div className="space-y-5 pb-8">
       <div>
         <h1 className="text-xl font-bold">Print Jobs</h1>
@@ -552,5 +553,6 @@ export default function PrintsPage() {
         />
       ) : null}
     </div>
+    </LoadingCrossfade>
   );
 }

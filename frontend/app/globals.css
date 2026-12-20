@@ -201,12 +201,29 @@
   }
 }
 
+@keyframes opd-crossfade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 .opd-enter {
   animation: opd-enter var(--motion-slow) var(--motion-ease-out) both;
 }
 
 .opd-fade {
   animation: opd-fade var(--motion-normal) var(--motion-ease-out) both;
+}
+
+.opd-crossfade-in {
+  animation: opd-fade var(--motion-normal) var(--motion-ease-out) both;
+}
+
+.opd-crossfade-out {
+  animation: opd-crossfade-out var(--motion-normal) var(--motion-ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -220,7 +237,9 @@
   }
 
   .opd-enter,
-  .opd-fade {
+  .opd-fade,
+  .opd-crossfade-in,
+  .opd-crossfade-out {
     animation: none;
   }
 }

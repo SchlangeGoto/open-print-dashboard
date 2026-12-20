@@ -479,6 +479,91 @@ test.describe("phone viewport", () => {
   }
 });
 
+test.describe("motion and charts", () => {
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`dashboard routes settle after crossfade with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      for (const path of DASHBOARD_ROUTES) {
+        await page.goto(path);
+        await expect(
+          page.getByRole("heading", { level: 1 }).first(),
+        ).toBeVisible();
+
+        const overlay = page.locator('[data-slot="loading-crossfade-skeleton"]');
+        await expect.poll(async () => overlay.count()).toBe(0);
+      }
+      // Confirm Dashboard bar chart renders non-zero bar geometry after settling.
+      await page.goto("/dashboard");
+      const dashBars = page.locator(
+        '[data-slot="chart"] .recharts-bar-rectangle path',
+      );
+      await expect.poll(async () => dashBars.count()).toBeGreaterThan(0);
+      const firstBarBox = await dashBars.first().boundingBox();
+      expect(firstBarBox).not.toBeNull();
+      expect(firstBarBox!.height).toBeGreaterThan(0);
+    });
+  }
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`analytics charts hold across range and metric switches with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/dashboard/analytics");
+      await expect(
+        page.getByRole("heading", { name: "Analytics", level: 1 }),
+      ).toBeVisible();
+
+      const charts = page.locator('[data-slot="chart"]');
+      const overlay = page.locator('[data-slot="loading-crossfade-skeleton"]');
+      const rangeGroup = page.locator('[aria-label="Analytics range"]');
+      const metricGroup = page.locator('[aria-label="Activity metric"]');
+
+      await expect.poll(async () => charts.count()).toBeGreaterThanOrEqual(3);
+      await expect.poll(async () => overlay.count()).toBe(0);
+
+      await rangeGroup.getByRole("button", { name: "7D" }).click();
+      await expect(
+        rangeGroup.getByRole("button", { name: "7D" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(charts.first()).toBeVisible();
+
+      await rangeGroup.getByRole("button", { name: "30D" }).click();
+      await expect(
+        rangeGroup.getByRole("button", { name: "30D" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByText(/Last 30 days/).first()).toBeVisible();
+
+      await metricGroup.getByRole("button", { name: "Filament" }).click();
+      await expect(
+        metricGroup.getByRole("button", { name: "Filament" }),
+      ).toHaveAttribute("aria-pressed", "true");
+
+      await expect.poll(async () => charts.count()).toBeGreaterThanOrEqual(3);
+      const areaPath = charts
+        .first()
+        .locator(".recharts-area-area")
+        .first();
+      await expect(areaPath).toBeVisible();
+      const areaBox = await areaPath.boundingBox();
+      expect(areaBox).not.toBeNull();
+      expect(areaBox!.width).toBeGreaterThan(0);
+      expect(areaBox!.height).toBeGreaterThan(0);
+
+      const barRects = page.locator(
+        '[data-slot="chart"] .recharts-bar-rectangle path',
+      );
+      await expect.poll(async () => barRects.count()).toBeGreaterThan(0);
+      const barBox = await barRects.first().boundingBox();
+      expect(barBox).not.toBeNull();
+      expect(barBox!.width).toBeGreaterThan(0);
+      await expect.poll(async () => overlay.count()).toBe(0);
+    });
+  }
+});
+
 test.describe("auth screen", () => {
   test("shows the login form when demo is opted out", async ({ page }) => {
     await page.addInitScript(() => {

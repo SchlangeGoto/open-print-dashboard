@@ -41,6 +41,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { LoadingCrossfade } from "@/components/ui/loading-crossfade";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -157,22 +158,6 @@ export default function SettingsPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
-        <div>
-          <Skeleton className="h-8 w-40" />
-          <Skeleton className="mt-2 h-4 w-full max-w-80" />
-        </div>
-        <Skeleton className="h-56 rounded-xl" />
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Skeleton className="h-64 rounded-xl" />
-          <Skeleton className="h-80 rounded-xl" />
-        </div>
-      </div>
-    );
-  }
-
   const cloudConnected = Boolean(
     settings.bambu_cloud_email || settings.bambu_cloud_token,
   );
@@ -206,6 +191,22 @@ export default function SettingsPage() {
   }
 
   return (
+    <LoadingCrossfade
+      loading={loading}
+      skeleton={
+        <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
+          <div>
+            <Skeleton className="h-8 w-40" />
+            <Skeleton className="mt-2 h-4 w-full max-w-80" />
+          </div>
+          <Skeleton className="h-56 rounded-xl" />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Skeleton className="h-64 rounded-xl" />
+            <Skeleton className="h-80 rounded-xl" />
+          </div>
+        </div>
+      }
+    >
     <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
@@ -552,5 +553,6 @@ export default function SettingsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </LoadingCrossfade>
   );
 }

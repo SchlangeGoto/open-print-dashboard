@@ -5,6 +5,7 @@ import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Cell } from "recharts";
 import { Eye, Printer as PrinterIcon, Thermometer } from "lucide-react";
 
 import { api, type Printer } from "@/lib/api";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import {
   chartColor,
   formatEstimatedEnd,
@@ -24,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { CoverImage } from "@/components/ui/CoverImage";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Progress } from "@/components/ui/progress";
+import { LoadingCrossfade } from "@/components/ui/loading-crossfade";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SpoolIndicator } from "@/components/ui/SpoolIndicator";
 import FilamentModal from "@/components/modals/FilamentModal";
@@ -37,6 +39,7 @@ const filamentChartConfig = {
 } satisfies ChartConfig;
 
 export default function DashboardPage() {
+  const reducedMotion = useReducedMotion();
   const [activePrints, setActivePrints] = useState<any[]>([]);
   const [filaments, setFilaments] = useState<any[]>([]);
   const [spools, setSpools] = useState<any[]>([]);
@@ -223,26 +226,33 @@ export default function DashboardPage() {
       };
     });
 
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-56 rounded-xl" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {[0, 1].map((i) => (
-            <Skeleton key={i} className="h-64 rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
-  }
+  // Stable identity for the bar series: unchanged background polls keep the
+  // same key and update in place, while real data changes re-run the baseline
+  // growth animation.
+  const filamentChartKey = filamentChartData
+    .map((entry) => `${entry.filament.id}:${entry.remaining}`)
+    .join("|");
 
   const currentSettingsPrinter = settingsPrinter
     ? (printers.find((p) => p.serial === settingsPrinter.serial) ?? null)
     : null;
 
   return (
-    <div className="space-y-8 pb-8 opd-enter">
+    <LoadingCrossfade
+      loading={loading}
+      skeleton={
+        <div className="space-y-6">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-56 rounded-xl" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {[0, 1].map((i) => (
+              <Skeleton key={i} className="h-64 rounded-xl" />
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-8 pb-8">
       <div>
         <h1 className="text-xl font-bold">Dashboard</h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
@@ -300,9 +310,14 @@ export default function DashboardPage() {
                   }
                 />
                 <Bar
+                  key={filamentChartKey}
                   dataKey="remaining"
                   fill="var(--color-remaining)"
                   radius={8}
+                  isAnimationActive={!reducedMotion}
+                  animationBegin={0}
+                  animationDuration={350}
+                  animationEasing="ease-out"
                   className="cursor-pointer"
                   onClick={(entry) => {
                     const filament = entry?.payload?.filament;
@@ -697,6 +712,7 @@ export default function DashboardPage() {
           onSaved={() => void load(true)}
         />
       ) : null}
-    </div>
+      </div>
+    </LoadingCrossfade>
   );
 }

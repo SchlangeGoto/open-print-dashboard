@@ -26,6 +26,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { LoadingCrossfade } from "@/components/ui/loading-crossfade";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SpoolIndicator } from "@/components/ui/SpoolIndicator";
 import PrinterModal from "@/components/modals/PrinterModal";
@@ -257,24 +258,24 @@ export default function PrintersPage() {
       )
     : null;
 
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-7 w-32" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {[0, 1].map((index) => (
-            <Skeleton key={index} className="h-64 rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   const currentSettingsPrinter = settingsPrinter
     ? (printers.find((p) => p.serial === settingsPrinter.serial) ?? null)
     : null;
 
   return (
+    <LoadingCrossfade
+      loading={loading}
+      skeleton={
+        <div className="space-y-4">
+          <Skeleton className="h-7 w-32" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {[0, 1].map((index) => (
+              <Skeleton key={index} className="h-64 rounded-xl" />
+            ))}
+          </div>
+        </div>
+      }
+    >
     <div className="space-y-6 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -636,5 +637,6 @@ export default function PrintersPage() {
         />
       ) : null}
     </div>
+    </LoadingCrossfade>
   );
 }

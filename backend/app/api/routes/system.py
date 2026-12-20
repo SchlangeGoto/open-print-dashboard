@@ -86,15 +86,16 @@ def _protocol_dir() -> Path:
     return Path(settings.UPDATER_DIR)
 
 
-def _lock_queue(request_dir: Path) -> int:
-    """Open and exclusively lock the persistent update queue lock.
+def _lock_queue(protocol_dir: Path) -> int:
+    """Open and exclusively lock the root-owned persistent update queue lock.
 
-    The lock file is never unlinked, so every publisher and the worker always
-    lock the same inode; an age check or a delete-and-recreate would race with
-    a publisher that is merely paused. ``LOCK_NB`` turns a concurrent publisher
-    or worker handoff into a 409 instead of a blocked request.
+    The lock file lives in the root-owned protocol directory (readable by the
+    backend group, never writable by the backend) and is never unlinked, so
+    every publisher and the worker always lock the same inode without giving
+    the backend a path it could swap for a symlink. ``LOCK_NB`` turns a
+    concurrent publisher or worker handoff into a 409 instead of blocking.
     """
-    fd = os.open(request_dir / "update.lock", os.O_RDONLY | os.O_CREAT, 0o600)
+    fd = os.open(protocol_dir / "update.lock", os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -181,7 +182,7 @@ def request_update(payload: UpdateRequest) -> Any:
     # to an update. That makes the check, the publish and the handoff one
     # serialized step without a marker that could leak.
     try:
-        lock_fd = _lock_queue(request_dir)
+        lock_fd = _lock_queue(protocol)
     except BlockingIOError as exc:
         raise HTTPException(
             status_code=409, detail="An update is already queued"

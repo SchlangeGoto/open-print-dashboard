@@ -59,6 +59,7 @@ def test_update_request_is_written_once(
     (tmp_path / "request").mkdir()
     (tmp_path / "ready").touch()
     (tmp_path / "heartbeat").touch()
+    (tmp_path / "update.lock").touch()
     (tmp_path / "status").write_text("state=idle\n")
 
     response = client.post(
@@ -88,11 +89,12 @@ def test_update_request_waits_for_a_publisher_holding_the_lock(
     (tmp_path / "request").mkdir()
     (tmp_path / "ready").touch()
     (tmp_path / "heartbeat").touch()
+    (tmp_path / "update.lock").touch()
     (tmp_path / "status").write_text("state=idle\n")
 
     # A publisher that is slow but alive holds the protocol lock. Its slot must
     # not be stolen, even though no request has been published yet.
-    fd = os.open(tmp_path / "request" / "update.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(tmp_path / "update.lock", os.O_CREAT | os.O_RDONLY, 0o640)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
         blocked = client.post(

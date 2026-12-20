@@ -316,7 +316,7 @@ MANAGED_KEYS=(
   PROJECT_NAME COMPOSE_PROJECT_NAME DOMAIN IMAGE_PREFIX IMAGE_TAG APP_VERSION
   POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB SECRET_KEY BAMBU_CREDENTIALS_KEY
   FIRST_SUPERUSER FIRST_SUPERUSER_PASSWORD FRONTEND_HOST OPD_PROXY_MODE
-  COMPOSE_PROFILES APP_BIND APP_PORT API_BIND API_PORT
+  APP_BIND APP_PORT API_BIND API_PORT
 )
 
 managed_env() {
@@ -335,7 +335,9 @@ managed_env() {
   printf 'FIRST_SUPERUSER_PASSWORD=%s\n' "$(env_quote "$ADMIN_PASSWORD")"
   printf 'FRONTEND_HOST=%s\n' "$(env_quote "$FRONTEND_HOST")"
   printf 'OPD_PROXY_MODE=%s\n' "$PROXY"
-  printf 'COMPOSE_PROFILES=updater\n'
+  if [ "$EXISTING_ENV" = 0 ]; then
+    printf 'COMPOSE_PROFILES=updater\n'
+  fi
   if [ "$PROXY" = "existing" ]; then
     printf 'APP_BIND=%s\nAPP_PORT=%s\nAPI_BIND=%s\nAPI_PORT=%s\n' \
       "$(env_quote "$BIND_ADDR")" "$APP_PORT" "$(env_quote "$BIND_ADDR")" "$API_PORT"
@@ -418,6 +420,8 @@ if grep -qx 'COMPOSE_PROFILES=updater' .env; then
     UPDATER_DISABLED=1
     yellow "$VERSION has no updater image; dashboard updates are disabled."
   fi
+else
+  UPDATER_DISABLED=1
 fi
 if [ "$UPDATER_DISABLED" = 1 ] && [ "$PROXY" = "existing" ]; then
   SERVICES=(db backend frontend)

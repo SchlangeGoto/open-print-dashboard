@@ -21,8 +21,8 @@ name (`--project-name`, default: derived from the install directory) and release
 (`--tag vX.Y.Z`, default: latest GitHub release) are optional flags. Adding
 `--force` reuses the existing secrets and admin values when updating an install
 in place. It also keeps every setting it does not manage, so SMTP, the Bambu
-Cloud MQTT host, token lifetimes and bind overrides survive a re-run. Only the
-installer's own keys (`IMAGE_TAG`, `APP_VERSION`, `DOMAIN`, `COMPOSE_PROFILES`,
+Cloud MQTT host, token lifetimes, `COMPOSE_PROFILES`, and bind overrides survive
+a re-run. Only the installer's own keys (`IMAGE_TAG`, `APP_VERSION`, `DOMAIN`,
 the proxy mode and binds) are rewritten. Changing `FIRST_SUPERUSER_PASSWORD` only affects the initial account
 creation; an account that already exists is changed in the app's account
 settings, not by the env file.
@@ -61,9 +61,11 @@ database backup path; restore that backup before downgrading.
 
 An update also refreshes `compose.ghcr.yml` from the release tag it is
 installing, and validates it with `docker compose config` before anything is
-replaced. Without that, a release that added a service, a volume or a required
-variable could not be applied from the dashboard at all: the images would move
-while the Compose file stayed frozen at install time. The previous file is kept
+replaced. Without that, a release that changed environment variables, volumes or
+container settings on `backend`/`frontend` could not be applied from the
+dashboard: the images would move while the Compose file stayed frozen at install
+time. The updater sidecar itself is not recreated during a dashboard update and
+refreshes on the next manual `docker compose up -d`. The previous file is kept
 in `updater_private` and restored with the `.env` snapshot whenever an update
 rolls back. Set `UPDATER_REFRESH_CONFIG=0` in `.env` to keep the installed file
 untouched.

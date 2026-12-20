@@ -12,7 +12,7 @@ READY_FILE="$STATUS_DIR/ready"
 HEARTBEAT_FILE="$STATUS_DIR/heartbeat"
 REQUEST_DIR="$STATUS_DIR/request"
 REQUEST_FILE="$REQUEST_DIR/request"
-QUEUE_LOCK="$REQUEST_DIR/update.lock"
+QUEUE_LOCK="$STATUS_DIR/update.lock"
 LOCK_DIR="$STATUS_DIR/lock"
 API_PREFIX="${API_V1_STR:-/api/v1}"
 HEALTH_URL="${UPDATER_HEALTH_URL:-http://backend:8000${API_PREFIX}/utils/health-check/}"
@@ -37,10 +37,8 @@ mkdir -p "$DATA_DIR" "$REQUEST_DIR" "$PRIVATE_DIR"
 chmod 0700 "$PRIVATE_DIR"
 chown "root:$READ_GID" "$STATUS_DIR" 2>/dev/null || true
 chmod 0755 "$STATUS_DIR"
-touch "$QUEUE_LOCK"
-chown -R "$READ_GID:$READ_GID" "$REQUEST_DIR" 2>/dev/null || true
+chown -hR "$READ_GID:$READ_GID" "$REQUEST_DIR" 2>/dev/null || true
 chmod 0700 "$REQUEST_DIR"
-chmod 0600 "$QUEUE_LOCK"
 rm -rf "$LOCK_DIR"
 rm -rf "$DATA_DIR"/.pre-update-*.sql "$REQUEST_DIR"/.request.*
 # A staged Compose file only exists while an update is handing over; one
@@ -50,7 +48,8 @@ rm -f "$PROJECT_DIR"/.compose.ghcr.yml.*
 # loop; the backend treats a stale heartbeat as "updater not responding".
 ( while :; do touch "$HEARTBEAT_FILE"; sleep 5; done ) &
 HEARTBEAT_PID=$!
-trap 'kill "$HEARTBEAT_PID" 2>/dev/null || true' EXIT INT TERM
+trap 'kill "$HEARTBEAT_PID" 2>/dev/null || true' EXIT
+trap 'exit 143' INT TERM
 
 write_status() {
   state="$1"
@@ -137,9 +136,10 @@ fetch_release_config() {
   # on disk changes. Prints the staged path on success.
   #
   # The running install keeps the compose.ghcr.yml it was installed with; only
-  # IMAGE_TAG was ever updated, so a release that changed services, volumes or
-  # required variables could not be applied from the dashboard at all. Printing
-  # the same file for the target tag fixes that.
+  # IMAGE_TAG was ever updated, so a release that changed environment variables,
+  # volumes or container settings on backend/frontend could not be applied from
+  # the dashboard. Refreshing the file for the target tag fixes that (the
+  # updater sidecar itself refreshes on the next manual docker compose up -d).
   tag="$1"
   if [ "$REFRESH_CONFIG" != "1" ]; then
     return 0
@@ -172,7 +172,8 @@ fetch_release_config() {
 }
 
 install_release_config() {
-  # Swap a validated Compose file in, keeping the previous one for rollback.
+  # Swap a validated Compose file in, keeping the previous one for rollback
+  # and preserving the host owner/mode so non-root operators can still read it.
   staged="$1"
   [ -n "$staged" ] || return 0
   [ -f "$staged" ] || return 0
@@ -181,15 +182,23 @@ install_release_config() {
     return 1
   fi
   chmod 600 "$COMPOSE_BACKUP"
+  chmod 0644 "$staged"
+  chown --reference="$COMPOSE_FILE" "$staged" 2>/dev/null || true
+  chmod --reference="$COMPOSE_FILE" "$staged" 2>/dev/null || true
   mv "$staged" "$COMPOSE_FILE" || return 1
   printf 'compose=swapped\n' >> "$JOURNAL_FILE"
   return 0
 }
 
 restore_release_config() {
-  # Put the Compose file back exactly as it was before the failed update.
+  # Put the Compose file back while keeping its existing owner/mode intact.
   if [ -f "$COMPOSE_BACKUP" ]; then
-    cp "$COMPOSE_BACKUP" "$COMPOSE_FILE" 2>/dev/null || true
+    if [ -f "$COMPOSE_FILE" ]; then
+      cat "$COMPOSE_BACKUP" > "$COMPOSE_FILE" 2>/dev/null || true
+    else
+      cp "$COMPOSE_BACKUP" "$COMPOSE_FILE" 2>/dev/null || true
+      chmod 0644 "$COMPOSE_FILE" 2>/dev/null || true
+    fi
     rm -f "$COMPOSE_BACKUP"
   fi
 }
@@ -356,9 +365,10 @@ if [ -f "$JOURNAL_FILE" ]; then
 else
   write_status idle "" "Waiting for an update request"
 fi
-touch "$READY_FILE" "$HEARTBEAT_FILE"
+touch "$READY_FILE" "$HEARTBEAT_FILE" "$QUEUE_LOCK"
 publish_readable "$READY_FILE"
 publish_readable "$HEARTBEAT_FILE"
+publish_readable "$QUEUE_LOCK"
 [ -f "$JOURNAL_FILE" ] || rm -f "$ENV_BACKUP" "$COMPOSE_BACKUP"
 while true; do
   touch "$HEARTBEAT_FILE"
@@ -372,18 +382,34 @@ while true; do
     # The operator cleared the stuck journal by hand; accept requests again.
     write_status idle "" "Waiting for an update request"
   fi
-  if [ -f "$REQUEST_FILE" ] && mkdir "$LOCK_DIR" 2>/dev/null; then
-    # The same lock POST /system/update holds from its "nothing queued" check
-    # until the tag is published. Taking it here makes the handoff atomic, so a
-    # publisher never sees an empty queue while this one is being consumed.
-    exec 9<>"$QUEUE_LOCK"
+  if { [ -f "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ]; } && mkdir "$LOCK_DIR" 2>/dev/null; then
+    # The same root-owned lock POST /system/update holds from its "nothing
+    # queued" check until the tag is published. Moving the request into
+    # root-only $LOCK_DIR before reading prevents symlink/TOCTOU tricks from
+    # a compromised backend.
+    exec 9<"$QUEUE_LOCK"
     flock -x 9
-    requested=$(head -n 1 "$REQUEST_FILE" | tr -d '[:space:]')
-    rm -f "$REQUEST_FILE"
+    staged_request="$LOCK_DIR/request"
+    if ! mv "$REQUEST_FILE" "$staged_request" 2>/dev/null; then
+      flock -u 9
+      exec 9<&-
+      rmdir "$LOCK_DIR" 2>/dev/null || true
+      sleep 5
+      continue
+    fi
     flock -u 9
-    exec 9>&-
+    exec 9<&-
+    if [ -L "$staged_request" ] || [ ! -f "$staged_request" ]; then
+      rm -f "$staged_request"
+      write_status error "" "Invalid update request"
+      rmdir "$LOCK_DIR"
+      sleep 5
+      continue
+    fi
+    requested=$(head -n 1 "$staged_request" | tr -d '[:space:]')
+    rm -f "$staged_request"
     if ! printf '%s' "$requested" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-      write_status error "$requested" "Release tag must be X.Y.Z"
+      write_status error "" "Release tag must be X.Y.Z"
       rmdir "$LOCK_DIR"
       sleep 5
       continue

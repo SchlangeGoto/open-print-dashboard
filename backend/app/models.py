@@ -486,6 +486,38 @@ class PrintJobsPublic(SQLModel):
     count: int
 
 
+class PrintJobSlotClaim(SQLModel, table=True):
+    """One deduction decision per mapped AMS slot of a print job.
+
+    A slot is claimed at most once as either ``charged`` (with the deducting
+    spool) or ``gap`` (never recorded, so it can never charge a later roll).
+    """
+
+    __tablename__ = "printjob_slot_claim"
+    __table_args__ = (
+        UniqueConstraint(
+            "print_job_id",
+            "ams_id",
+            "slot_id",
+            name="uq_printjob_slot_claim",
+        ),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    print_job_id: uuid.UUID = Field(
+        foreign_key="printjob.id", ondelete="CASCADE", index=True
+    )
+    # -1 is the external/unslotted position.
+    ams_id: int
+    slot_id: int
+    spool_id: uuid.UUID | None = Field(
+        default=None, foreign_key="spool.id", ondelete="SET NULL"
+    )
+    weight_g: float
+    status: str = Field(max_length=16)
+    claimed_at: datetime = Field(default_factory=get_datetime_utc)
+
+
 class PrintJobFilamentUsage(SQLModel, table=True):
     __tablename__ = "printjob_filament_usage"
     __table_args__ = (

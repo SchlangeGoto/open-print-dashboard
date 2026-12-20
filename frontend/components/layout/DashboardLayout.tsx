@@ -1,6 +1,7 @@
 "use client";
 
 import { ReactNode } from "react";
+import { usePathname } from "next/navigation";
 
 import { AccentSelector } from "./AccentSelector";
 import { AppSidebar } from "./AppSidebar";
@@ -15,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/lib/auth";
 
 export function DashboardLayout({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const { isLoading, username } = useAuth();
 
   if (isLoading) {
@@ -43,7 +45,15 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           </div>
         </header>
         <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
-          <div className="mx-auto w-full max-w-7xl">{children}</div>
+          <div className="mx-auto w-full max-w-7xl">
+            <div
+              key={pathname}
+              data-slot="route-enter"
+              className="opd-route-enter"
+            >
+              {children}
+            </div>
+          </div>
         </div>
       </SidebarInset>
     </SidebarProvider>

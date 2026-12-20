@@ -71,38 +71,80 @@ export default function FilamentsPage() {
   const [saving, setSaving] = useState(false);
   const [selectedFilament, setSelectedFilament] = useState<any>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [recentFilamentId, setRecentFilamentId] = useState<string | null>(
+    null,
+  );
+  const [settledFilamentIds, setSettledFilamentIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const settleTimer = useRef<number | null>(null);
 
+  const isMounted = useRef(true);
   const loadSeq = useRef(0);
-  const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    try {
-      // One request instead of one /filaments/{id}/spools call per filament.
-      const [fils, allSpools] = await Promise.all([
-        api.getFilaments(),
-        api.getSpools(),
-      ]);
-      const spoolMap: Record<string, any[]> = {};
-      for (const spool of allSpools) {
-        if (!spool.filament_id) continue;
-        (spoolMap[spool.filament_id] ??= []).push(spool);
-      }
-      if (seq !== loadSeq.current) return;
-      setFilaments(fils);
-      setSpoolsByFilament(spoolMap);
-      if (seq !== loadSeq.current) return;
-      setLoadError(null);
-    } catch (error) {
-      if (seq !== loadSeq.current) return;
-      setLoadError(
-        error instanceof Error ? error.message : "Could not reach the server",
-      );
-    } finally {
-      if (seq === loadSeq.current) setLoading(false);
+
+  const markRecentFilament = useCallback((id: string | null | undefined) => {
+    if (!id || !isMounted.current) return;
+    if (settleTimer.current !== null) {
+      window.clearTimeout(settleTimer.current);
     }
+    setRecentFilamentId(id);
+    setSettledFilamentIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    settleTimer.current = window.setTimeout(() => {
+      settleTimer.current = null;
+      if (isMounted.current) {
+        setRecentFilamentId(null);
+      }
+    }, 450);
   }, []);
 
+  const load = useCallback(
+    async (settleId?: string | null) => {
+      const seq = ++loadSeq.current;
+      try {
+        // One request instead of one /filaments/{id}/spools call per filament.
+        const [fils, allSpools] = await Promise.all([
+          api.getFilaments(),
+          api.getSpools(),
+        ]);
+        const spoolMap: Record<string, any[]> = {};
+        for (const spool of allSpools) {
+          if (!spool.filament_id) continue;
+          (spoolMap[spool.filament_id] ??= []).push(spool);
+        }
+        if (seq !== loadSeq.current || !isMounted.current) return;
+        setFilaments(fils);
+        setSpoolsByFilament(spoolMap);
+        setLoadError(null);
+        if (settleId) {
+          markRecentFilament(settleId);
+        }
+      } catch (error) {
+        if (seq !== loadSeq.current || !isMounted.current) return;
+        setLoadError(
+          error instanceof Error ? error.message : "Could not reach the server",
+        );
+      } finally {
+        if (seq === loadSeq.current && isMounted.current) setLoading(false);
+      }
+    },
+    [markRecentFilament],
+  );
+
   useEffect(() => {
+    isMounted.current = true;
     void load();
+    return () => {
+      isMounted.current = false;
+      if (settleTimer.current !== null) {
+        window.clearTimeout(settleTimer.current);
+        settleTimer.current = null;
+      }
+    };
   }, [load]);
 
   useEffect(() => {
@@ -141,15 +183,17 @@ export default function FilamentsPage() {
     e.preventDefault();
     setSaving(true);
     try {
+      let savedId: string | null = editingId;
       if (editingId) {
         await api.updateFilament(editingId, form);
         toast.success("Filament updated");
       } else {
-        await api.createFilament(form);
+        const created = await api.createFilament(form);
+        savedId = created?.id ?? null;
         toast.success("Filament created");
       }
       setFormOpen(false);
-      load();
+      await load(savedId);
     } catch (err: any) {
       toast.error(err.message || "Failed to save");
     } finally {
@@ -232,14 +276,23 @@ export default function FilamentsPage() {
               (s, sp) => (sp.remaining_unknown ? s : s + sp.remaining_g),
               0,
             );
+            const settled = recentFilamentId === f.id;
+            let animationClass = "opd-enter";
+            if (settled) animationClass = "opd-item-settled";
+            else if (settledFilamentIds.has(f.id)) animationClass = "";
             return (
               <Card
                 key={f.id}
+                data-motion={settled ? "settled" : undefined}
                 onClick={() => setSelectedFilament(f)}
-                className="group relative cursor-pointer transition-colors hover:ring-primary/40 opd-enter"
-                style={{
-                  animationDelay: `${Math.min(filamentIndex, 11) * 35}ms`,
-                }}
+                className={`group relative cursor-pointer transition-colors hover:ring-primary/40 ${animationClass}`}
+                style={
+                  settled
+                    ? undefined
+                    : {
+                        animationDelay: `${Math.min(filamentIndex, 11) * 35}ms`,
+                      }
+                }
               >
                 <CardContent className="space-y-4">
                   <div className="card-actions absolute right-3 top-3 z-10 flex gap-1 transition-opacity">

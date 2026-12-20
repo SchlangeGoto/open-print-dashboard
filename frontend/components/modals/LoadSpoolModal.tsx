@@ -81,8 +81,8 @@ export default function LoadSpoolModal({
       }
       await api.activateSpool(spool.id, printerId, amsId, trayId);
       toast.success("Spool loaded");
-      await onLoaded();
       onClose();
+      await onLoaded();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load spool");
     } finally {

@@ -70,6 +70,11 @@ export default function SpoolsPage() {
   const [selectedSpool, setSelectedSpool] = useState<any>(null);
   const [loadingSpool, setLoadingSpool] = useState<any>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [recentSpoolId, setRecentSpoolId] = useState<string | null>(null);
+  const [settledSpoolIds, setSettledSpoolIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const settleTimer = useRef<number | null>(null);
 
   const [form, setForm] = useState<{
     filament_id: string;
@@ -93,33 +98,68 @@ export default function SpoolsPage() {
       : false,
   );
 
+  const isMounted = useRef(true);
   const loadSeq = useRef(0);
-  const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    try {
-      const [sp, fil, devices] = await Promise.all([
-        api.getSpools(),
-        api.getFilaments(),
-        api.getPrinters(),
-      ]);
-      if (seq !== loadSeq.current) return;
-      setSpools(sp);
-      setFilaments(fil);
-      setPrinters(devices);
-      if (seq !== loadSeq.current) return;
-      setLoadError(null);
-    } catch (error) {
-      if (seq !== loadSeq.current) return;
-      setLoadError(
-        error instanceof Error ? error.message : "Could not reach the server",
-      );
-    } finally {
-      if (seq === loadSeq.current) setLoading(false);
+
+  const markRecentSpool = useCallback((id: string | null | undefined) => {
+    if (!id || !isMounted.current) return;
+    if (settleTimer.current !== null) {
+      window.clearTimeout(settleTimer.current);
     }
+    setRecentSpoolId(id);
+    setSettledSpoolIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    settleTimer.current = window.setTimeout(() => {
+      settleTimer.current = null;
+      if (isMounted.current) {
+        setRecentSpoolId(null);
+      }
+    }, 450);
   }, []);
 
+  const load = useCallback(
+    async (settleId?: string | null) => {
+      const seq = ++loadSeq.current;
+      try {
+        const [sp, fil, devices] = await Promise.all([
+          api.getSpools(),
+          api.getFilaments(),
+          api.getPrinters(),
+        ]);
+        if (seq !== loadSeq.current || !isMounted.current) return;
+        setSpools(sp);
+        setFilaments(fil);
+        setPrinters(devices);
+        setLoadError(null);
+        if (settleId) {
+          markRecentSpool(settleId);
+        }
+      } catch (error) {
+        if (seq !== loadSeq.current || !isMounted.current) return;
+        setLoadError(
+          error instanceof Error ? error.message : "Could not reach the server",
+        );
+      } finally {
+        if (seq === loadSeq.current && isMounted.current) setLoading(false);
+      }
+    },
+    [markRecentSpool],
+  );
+
   useEffect(() => {
+    isMounted.current = true;
     void load();
+    return () => {
+      isMounted.current = false;
+      if (settleTimer.current !== null) {
+        window.clearTimeout(settleTimer.current);
+        settleTimer.current = null;
+      }
+    };
   }, [load]);
 
   useEffect(() => {
@@ -195,15 +235,17 @@ export default function SpoolsPage() {
     }
     setSaving(true);
     try {
+      let savedId: string | null = editingId;
       if (editingId) {
         await api.updateSpool(editingId, payload);
         toast.success("Spool updated");
       } else {
-        await api.createSpool(payload);
+        const created = await api.createSpool(payload);
+        savedId = created?.id ?? null;
         toast.success("Spool created");
       }
       setFormOpen(false);
-      load();
+      await load(savedId);
     } catch (err: any) {
       toast.error(err.message || "Failed to save");
     } finally {
@@ -291,12 +333,23 @@ export default function SpoolsPage() {
               !unknown && s.total_weight_g > 0
                 ? Math.round((s.remaining_g / s.total_weight_g) * 100)
                 : 0;
+            const settled = recentSpoolId === s.id;
+            const animationClass = settled
+              ? "opd-item-settled"
+              : settledSpoolIds.has(s.id)
+                ? ""
+                : "opd-enter";
             return (
               <Card
                 key={s.id}
+                data-motion={settled ? "settled" : undefined}
                 onClick={() => setSelectedSpool(s)}
-                className="group relative cursor-pointer gap-4 transition-colors hover:ring-primary/40 opd-enter"
-                style={{ animationDelay: `${Math.min(spoolIndex, 11) * 35}ms` }}
+                className={`group relative cursor-pointer gap-4 transition-colors hover:ring-primary/40 ${animationClass}`}
+                style={
+                  settled
+                    ? undefined
+                    : { animationDelay: `${Math.min(spoolIndex, 11) * 35}ms` }
+                }
               >
                 <CardContent className="flex flex-col gap-3">
                   <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-1">
@@ -605,7 +658,10 @@ export default function SpoolsPage() {
           filament={getFilament(loadingSpool.filament_id)}
           printers={printers}
           onClose={() => setLoadingSpool(null)}
-          onLoaded={load}
+          onLoaded={async () => {
+            const loadedId = loadingSpool?.id as string | undefined;
+            await load(loadedId);
+          }}
         />
       ) : null}
     </div>

@@ -108,7 +108,7 @@ if [ -z "$TAG" ]; then
 fi
 TAG="v${TAG#v}"
 VERSION="${TAG#v}"
-printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || \
+grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$TAG" || \
   die "Release tag must be vX.Y.Z"
 case "$INSTALL_DIR" in
   *"'"*|*'"'*|*'$'*|*'`'*|*\\*|*[[:cntrl:]]*) die "Install directory contains unsupported characters" ;;
@@ -134,7 +134,7 @@ if [ "$PROJECT_NAME_SET" = 0 ] && [ "$EXISTING_ENV" = 0 ]; then
     PROJECT_NAME="openprintdashboard-${dir_name}-${dir_hash}"
   fi
 fi
-printf '%s' "$PROJECT_NAME" | grep -Eq '^[a-z0-9][a-z0-9_-]*$' || \
+grep -Eq '^[a-z0-9][a-z0-9_-]*$' <<< "$PROJECT_NAME" || \
   die "Project name must contain lowercase letters, digits, dashes or underscores"
 
 validate_safe() {
@@ -173,7 +173,7 @@ if [ -z "$DOMAIN" ] && [ "$PROXY" = "existing" ] && [ "$NON_INTERACTIVE" = 0 ]; 
   DOMAIN=$(ask "Public dashboard hostname for links (optional)" "")
 fi
 if [ -n "$DOMAIN" ]; then
-  printf '%s' "$DOMAIN" | grep -Eq '^[A-Za-z0-9.-]+$' || die "Domain contains unsupported characters"
+  grep -Eq '^[A-Za-z0-9.-]+$' <<< "$DOMAIN" || die "Domain contains unsupported characters"
   validate_safe "$DOMAIN" "Domain"
 fi
 
@@ -189,10 +189,10 @@ if [ "$PROXY" = "existing" ] && [ "$NON_INTERACTIVE" = 0 ]; then
   APP_PORT=$(ask "Frontend port" "$APP_PORT")
   API_PORT=$(ask "Backend API port" "$API_PORT")
 fi
-printf '%s' "$BIND_ADDR" | grep -Eq '^[0-9A-Za-z._-]+$' || \
+grep -Eq '^[0-9A-Za-z._-]+$' <<< "$BIND_ADDR" || \
   die "Bind address must be an IPv4 address or hostname (IPv6 is not supported yet)"
 for port in "$APP_PORT" "$API_PORT"; do
-  printf '%s' "$port" | grep -Eq '^[0-9]+$' || die "Ports must be numbers"
+  grep -Eq '^[0-9]+$' <<< "$port" || die "Ports must be numbers"
   [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Ports must be between 1 and 65535"
 done
 
@@ -220,7 +220,7 @@ fi
 
 if [ "$EXISTING_ENV" = 0 ]; then
   [ ${#ADMIN_PASSWORD} -ge 8 ] || die "Admin password must be at least 8 characters"
-  printf '%s' "$ADMIN_EMAIL" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' || \
+  grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' <<< "$ADMIN_EMAIL" || \
     die "Admin email must be a valid address with a domain"
   validate_safe "$ADMIN_EMAIL" "Admin email"
   validate_safe "$ADMIN_PASSWORD" "Admin password"
@@ -257,9 +257,9 @@ if [ "$EXISTING_ENV" = 1 ]; then
   [ -n "$POSTGRES_PASSWORD" ] || die "Existing .env has no POSTGRES_PASSWORD"
   POSTGRES_USER=${POSTGRES_USER:-opd}
   POSTGRES_DB=${POSTGRES_DB:-openprintdashboard}
-  printf '%s' "$POSTGRES_USER" | grep -Eq '^[A-Za-z0-9_]+$' || \
+  grep -Eq '^[A-Za-z0-9_]+$' <<< "$POSTGRES_USER" || \
     die "Existing POSTGRES_USER contains unsupported characters"
-  printf '%s' "$POSTGRES_DB" | grep -Eq '^[A-Za-z0-9_]+$' || \
+  grep -Eq '^[A-Za-z0-9_]+$' <<< "$POSTGRES_DB" || \
     die "Existing POSTGRES_DB contains unsupported characters"
   validate_safe "$POSTGRES_PASSWORD" "POSTGRES_PASSWORD"
   validate_safe "$SECRET_KEY" "SECRET_KEY"
@@ -272,14 +272,14 @@ if [ "$EXISTING_ENV" = 1 ]; then
   fi
   existing_project=$(read_env COMPOSE_PROJECT_NAME)
   existing_project=${existing_project:-openprintdashboard}
-  printf '%s' "$existing_project" | grep -Eq '^[a-z0-9][a-z0-9_-]*$' || \
+  grep -Eq '^[a-z0-9][a-z0-9_-]*$' <<< "$existing_project" || \
     die "Existing COMPOSE_PROJECT_NAME is invalid; fix .env"
   if [ "$PROJECT_NAME_SET" = 1 ] && [ "$PROJECT_NAME" != "$existing_project" ]; then
     die "Cannot change the Compose project name on an existing install; its volumes live under $existing_project"
   fi
   PROJECT_NAME=$existing_project
   if [ -n "$ADMIN_EMAIL" ]; then
-    printf '%s' "$ADMIN_EMAIL" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' || \
+    grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' <<< "$ADMIN_EMAIL" || \
       die "Admin email is invalid; fix .env or pass a valid --admin-email"
     validate_safe "$ADMIN_EMAIL" "Admin email"
   fi

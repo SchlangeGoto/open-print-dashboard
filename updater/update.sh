@@ -37,8 +37,10 @@ mkdir -p "$DATA_DIR" "$REQUEST_DIR" "$PRIVATE_DIR"
 chmod 0700 "$PRIVATE_DIR"
 chown "root:$READ_GID" "$STATUS_DIR" 2>/dev/null || true
 chmod 0755 "$STATUS_DIR"
+touch "$QUEUE_LOCK"
 chown -R "$READ_GID:$READ_GID" "$REQUEST_DIR" 2>/dev/null || true
 chmod 0700 "$REQUEST_DIR"
+chmod 0600 "$QUEUE_LOCK"
 rm -rf "$LOCK_DIR"
 rm -rf "$DATA_DIR"/.pre-update-*.sql "$REQUEST_DIR"/.request.*
 # A staged Compose file only exists while an update is handing over; one
@@ -308,7 +310,8 @@ reconcile_interrupted() {
       printf 'recovery_attempts=%s\n' "$attempts" >> "$JOURNAL_FILE"
       if [ "$attempts" -ge "$RECOVERY_ROUNDS" ]; then
         printf 'phase=stuck\n' >> "$JOURNAL_FILE"
-        write_status error "$requested" \
+        rm -f "$REQUEST_FILE"
+        write_status blocked "$requested" \
           "The updated stack did not become healthy after $attempts recovery attempts. Restore $backup before downgrading, then remove the journal from the updater_private volume."
       else
         write_status error "$requested" \
@@ -356,7 +359,7 @@ fi
 touch "$READY_FILE" "$HEARTBEAT_FILE"
 publish_readable "$READY_FILE"
 publish_readable "$HEARTBEAT_FILE"
-[ -f "$JOURNAL_FILE" ] || rm -f "$ENV_BACKUP"
+[ -f "$JOURNAL_FILE" ] || rm -f "$ENV_BACKUP" "$COMPOSE_BACKUP"
 while true; do
   touch "$HEARTBEAT_FILE"
   if [ -f "$JOURNAL_FILE" ]; then
@@ -412,6 +415,7 @@ while true; do
 
     write_status running "$requested" "Backing up the database"
     if ! backup_path=$(backup_database "$requested"); then
+      [ -z "$staged_config" ] || rm -f "$staged_config"
       write_status error "$requested" "Database backup failed; update not started"
       rmdir "$LOCK_DIR"
       sleep 5
@@ -433,8 +437,9 @@ while true; do
        ! grep -qx "APP_VERSION=$requested" "$ENV_FILE"; then
       cp "$ENV_BACKUP" "$ENV_FILE"
       chmod 600 "$ENV_FILE"
+      [ -z "$staged_config" ] || rm -f "$staged_config"
       write_status error "$requested" "Could not update .env"
-      rm -f "$ENV_BACKUP" "$JOURNAL_FILE"
+      rm -f "$ENV_BACKUP" "$JOURNAL_FILE" "$COMPOSE_BACKUP"
       rmdir "$LOCK_DIR"
       sleep 5
       continue
@@ -446,8 +451,9 @@ while true; do
     if ! install_release_config "$staged_config"; then
       cp "$ENV_BACKUP" "$ENV_FILE"
       chmod 600 "$ENV_FILE"
+      [ -z "$staged_config" ] || rm -f "$staged_config"
       write_status error "$requested" "Could not install the release Compose file"
-      rm -f "$ENV_BACKUP" "$JOURNAL_FILE"
+      rm -f "$ENV_BACKUP" "$JOURNAL_FILE" "$COMPOSE_BACKUP"
       rmdir "$LOCK_DIR"
       sleep 5
       continue

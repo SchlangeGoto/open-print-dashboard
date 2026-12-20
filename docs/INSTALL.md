@@ -82,7 +82,7 @@ data volumes (default project name):
 
 ```bash
 docker run --rm -v openprintdashboard_updater_private:/p alpine \
-  rm -f /p/journal /p/env.backup
+  rm -f /p/journal /p/env.backup /p/compose.backup
 ```
 
 The dump lives in the `updater_data` volume. Each attempt gets its own file, and

@@ -230,8 +230,8 @@ export const demoApi: ApiShape = {
 
   getUpdateStatus: () =>
     delay({
-      current_version: "0.1.2",
-      latest_version: "0.1.2",
+      current_version: "0.2.0",
+      latest_version: "0.2.0",
       update_available: false,
       release_url: null,
       updater_available: false,
@@ -242,8 +242,8 @@ export const demoApi: ApiShape = {
 
   startUpdate: () =>
     delay({
-      current_version: "0.1.2",
-      latest_version: "0.1.2",
+      current_version: "0.2.0",
+      latest_version: "0.2.0",
       update_available: false,
       release_url: null,
       updater_available: false,

@@ -1,5 +1,8 @@
 # Deployment
 
+See [`RELEASING.md`](RELEASING.md) for the complete release checklist: version
+prep, PR, tag push, workflows, and verification.
+
 ## Compose files
 
 | File | Use |
@@ -477,7 +480,8 @@ eas build --platform ios --profile preview
 
 Set `expo.version` in `mobile/app.json` to the release version (for example
 `0.2.0`), commit it, and push before tagging. EAS `autoIncrement` changes build
-numbers, not the user-facing version.
+numbers, not the user-facing version. See [`RELEASING.md`](RELEASING.md) for
+the full release checklist.
 
 ```bash
 # Add docs/release-notes/v0.2.0.md and push it to main first. Both release

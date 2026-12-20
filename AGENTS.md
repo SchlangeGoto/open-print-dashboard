@@ -65,6 +65,7 @@ Site, from `site/`:
 
 Releases:
 
+- Full release checklist: `docs/RELEASING.md`.
 - `git tag vX.Y.Z && git push origin vX.Y.Z` — publishes GHCR images and a
   signed Android APK through `Release Containers` and `Release Android`.
   Both workflows require `docs/release-notes/vX.Y.Z.md` on `main` first.

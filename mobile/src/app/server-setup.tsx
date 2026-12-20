@@ -123,7 +123,7 @@ export default function ServerSetupScreen() {
           </AppText>
           <AppText muted style={styles.center}>
             {showManual
-              ? "Point the app at your Open Print Dashboard server. It works on your LAN or over the internet when the backend has a public HTTPS URL."
+              ? "Point the app at your OpenPrintDash server. It works on your LAN or over the internet when the backend has a public HTTPS URL."
               : "Use the hosted service or connect your own self-hosted server. The same app supports both."}
           </AppText>
         </View>

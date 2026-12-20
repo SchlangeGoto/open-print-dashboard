@@ -1,5 +1,5 @@
 /*
- * Open Print mobile theme.
+ * OpenPrintDash mobile theme.
  * The single source of truth for colour, spacing, type, and radius. Values
  * mirror the web dashboard so both clients feel like one product.
  */

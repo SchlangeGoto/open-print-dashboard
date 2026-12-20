@@ -1,9 +1,9 @@
-import { Ionicons } from "@expo/vector-icons";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppText } from "./app-text";
+import { SpoolMark } from "@/components/spool-mark";
 import { spacing, useTheme } from "@/lib/theme";
 
 export function Screen({ children }: { children: ReactNode }) {
@@ -41,9 +41,9 @@ export function PageHeader({
       <View style={styles.titleWrap}>
         {brand ? (
           <View style={styles.brandRow}>
-            <Ionicons name="disc" size={13} color={theme.colors.accentText} />
+            <SpoolMark size={15} color={theme.colors.accentText} />
             <AppText variant="caption" muted>
-              Open Print
+              OpenPrintDash
             </AppText>
           </View>
         ) : null}

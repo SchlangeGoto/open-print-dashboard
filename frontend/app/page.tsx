@@ -141,7 +141,7 @@ export default function Home() {
         </Field>
 
         {error ? (
-          <Alert variant="destructive">
+          <Alert key={error} variant="destructive" className="opd-error-once">
             <AlertCircle />
             <AlertDescription>{error}</AlertDescription>
           </Alert>

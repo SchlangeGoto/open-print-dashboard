@@ -295,6 +295,52 @@
   animation: opd-item-settle-ring var(--motion-slow) var(--motion-ease-out) backwards;
 }
 
+/* One-shot confirmation pill: enters once after a spool/filament action and
+   auto-unmounts. Transform/opacity only so surrounding layout never shifts. */
+@keyframes opd-confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.opd-confirm-badge {
+  animation: opd-confirm-in var(--motion-fast) var(--motion-ease-out) 1 backwards;
+}
+
+/* One-shot error shake+fade. Runs exactly once per new error; never loops. */
+@keyframes opd-error-once {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.opd-error-once {
+  animation: opd-error-once 260ms ease-out 1 backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -313,6 +359,11 @@
   .opd-item-settled,
   .opd-item-settled::after {
     animation: none;
+  }
+
+  .opd-confirm-badge,
+  .opd-error-once {
+    animation: none !important;
   }
 
   .opd-sidebar-pill {

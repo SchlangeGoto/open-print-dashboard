@@ -1,9 +1,12 @@
 "use client";
 
-import { Check, Pencil, Zap } from "lucide-react";
+import { useState } from "react";
+import { Archive, Check, Pencil, Zap } from "lucide-react";
 import { toast } from "@/lib/toast";
 
+import { ErrorAlert } from "@/components/ui/action-feedback";
 import { Button } from "@/components/ui/button";
+import { LoadingButton } from "@/components/ui/loading-button";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +24,7 @@ interface Props {
   filament?: any;
   onClose: () => void;
   onActivate?: () => Promise<void>;
+  onUnload?: () => Promise<void>;
   onRequestLoad?: (spool: any) => void;
   onEdit?: (spool: any) => void;
 }
@@ -30,6 +34,7 @@ export default function SpoolModal({
   filament,
   onClose,
   onActivate,
+  onUnload,
   onRequestLoad,
   onEdit,
 }: Props) {
@@ -38,6 +43,9 @@ export default function SpoolModal({
     spool && !unknown
       ? Math.round((spool.remaining_g / spool.total_weight_g) * 100)
       : 0;
+  const [unloading, setUnloading] = useState(false);
+  const [unloadError, setUnloadError] = useState<string | null>(null);
+  const [unloadErrorKey, setUnloadErrorKey] = useState(0);
 
   async function handleActivate() {
     if (!onActivate) return;
@@ -46,6 +54,23 @@ export default function SpoolModal({
       toast.success("Spool activated");
     } catch {
       toast.error("Failed to activate spool");
+    }
+  }
+
+  async function handleUnload() {
+    if (!onUnload) return;
+    setUnloading(true);
+    setUnloadError(null);
+    try {
+      await onUnload();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Failed to unload spool";
+      setUnloadError(message);
+      setUnloadErrorKey((key) => key + 1);
+      toast.error(message);
+    } finally {
+      setUnloading(false);
     }
   }
 
@@ -88,6 +113,24 @@ export default function SpoolModal({
             {filament?.material ?? "Filament spool"}
           </DialogDescription>
         </DialogHeader>
+
+        {spool?.active || spool?.printer_id ? (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-600 dark:border-emerald-400/20 dark:text-emerald-400">
+            <span className="flex items-center gap-2">
+              <Check className="size-4" /> Currently loaded
+            </span>
+            {onUnload ? (
+              <LoadingButton
+                variant="outline"
+                size="sm"
+                loading={unloading}
+                onClick={handleUnload}
+              >
+                <Archive /> Unload
+              </LoadingButton>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="flex flex-col items-center gap-3 rounded-xl border bg-muted/40 py-6">
           <SpoolIndicator
@@ -145,6 +188,14 @@ export default function SpoolModal({
           </div>
         ) : null}
 
+        {unloadError ? (
+          <ErrorAlert
+            key={unloadErrorKey}
+            errorKey={unloadErrorKey}
+            message={unloadError}
+          />
+        ) : null}
+
         <DialogFooter className="gap-2 sm:justify-between">
           {!spool?.active && (onRequestLoad || onActivate) ? (
             <Button
@@ -155,11 +206,6 @@ export default function SpoolModal({
             >
               <Zap /> {spool?.printer_id ? "Move Spool" : "Load Spool"}
             </Button>
-          ) : null}
-          {spool?.active ? (
-            <div className="flex flex-1 items-center justify-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-              <Check className="size-4" /> Currently loaded
-            </div>
           ) : null}
           {onEdit ? (
             <Button variant="outline" onClick={() => onEdit(spool)}>

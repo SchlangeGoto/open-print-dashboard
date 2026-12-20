@@ -649,8 +649,9 @@ export default function AnalyticsPage() {
     <div className="space-y-6 pb-8">
       {loadError ? (
         <div
+          key={loadError}
           role="alert"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          className="opd-error-once rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
         >
           Could not refresh analytics: {loadError}
           {prints.length > 0 ? ". Showing the last known data." : "."}

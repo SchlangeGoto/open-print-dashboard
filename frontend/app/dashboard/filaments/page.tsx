@@ -5,6 +5,10 @@ import { toast } from "@/lib/toast";
 import { Eye, Palette, Pencil, Plus, Thermometer, Trash2 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import {
+  ActionConfirmationBadge,
+  ErrorAlert,
+} from "@/components/ui/action-feedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -69,15 +73,19 @@ export default function FilamentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyFilament });
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formErrorKey, setFormErrorKey] = useState(0);
   const [selectedFilament, setSelectedFilament] = useState<any>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [recentFilamentId, setRecentFilamentId] = useState<string | null>(
     null,
   );
+  const [savedFeedbackId, setSavedFeedbackId] = useState<string | null>(null);
   const [settledFilamentIds, setSettledFilamentIds] = useState<Set<string>>(
     () => new Set(),
   );
   const settleTimer = useRef<number | null>(null);
+  const feedbackTimer = useRef<number | null>(null);
 
   const isMounted = useRef(true);
   const loadSeq = useRef(0);
@@ -87,7 +95,11 @@ export default function FilamentsPage() {
     if (settleTimer.current !== null) {
       window.clearTimeout(settleTimer.current);
     }
+    if (feedbackTimer.current !== null) {
+      window.clearTimeout(feedbackTimer.current);
+    }
     setRecentFilamentId(id);
+    setSavedFeedbackId(id);
     setSettledFilamentIds((prev) => {
       if (prev.has(id)) return prev;
       const next = new Set(prev);
@@ -100,6 +112,12 @@ export default function FilamentsPage() {
         setRecentFilamentId(null);
       }
     }, 450);
+    feedbackTimer.current = window.setTimeout(() => {
+      feedbackTimer.current = null;
+      if (isMounted.current) {
+        setSavedFeedbackId(null);
+      }
+    }, 1400);
   }, []);
 
   const load = useCallback(
@@ -144,6 +162,10 @@ export default function FilamentsPage() {
         window.clearTimeout(settleTimer.current);
         settleTimer.current = null;
       }
+      if (feedbackTimer.current !== null) {
+        window.clearTimeout(feedbackTimer.current);
+        feedbackTimer.current = null;
+      }
     };
   }, [load]);
 
@@ -158,6 +180,7 @@ export default function FilamentsPage() {
   function openCreate() {
     setForm({ ...emptyFilament });
     setEditingId(null);
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -176,12 +199,14 @@ export default function FilamentsPage() {
       notes: f.notes ?? "",
     });
     setEditingId(f.id);
+    setFormError(null);
     setFormOpen(true);
   }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    setFormError(null);
     try {
       let savedId: string | null = editingId;
       if (editingId) {
@@ -195,7 +220,10 @@ export default function FilamentsPage() {
       setFormOpen(false);
       await load(savedId);
     } catch (err: any) {
-      toast.error(err.message || "Failed to save");
+      const message = err?.message || "Failed to save";
+      setFormError(message);
+      setFormErrorKey((key) => key + 1);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -241,8 +269,9 @@ export default function FilamentsPage() {
 
       {loadError ? (
         <div
+          key={loadError}
           role="alert"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          className="opd-error-once rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
         >
           Could not refresh: {loadError}. Showing the last known data.
         </div>
@@ -294,6 +323,12 @@ export default function FilamentsPage() {
                       }
                 }
               >
+                {savedFeedbackId === f.id ? (
+                  <ActionConfirmationBadge
+                    label="Saved"
+                    className="bottom-3"
+                  />
+                ) : null}
                 <CardContent className="space-y-4">
                   <div className="card-actions absolute right-3 top-3 z-10 flex gap-1 transition-opacity">
                     <Button
@@ -378,7 +413,13 @@ export default function FilamentsPage() {
         </div>
       )}
 
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+      <Dialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setFormError(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{editingId ? "Edit Filament" : "Add Filament"}</DialogTitle>
@@ -517,6 +558,14 @@ export default function FilamentsPage() {
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
               />
             </Field>
+
+            {formError ? (
+              <ErrorAlert
+                key={formErrorKey}
+                errorKey={formErrorKey}
+                message={formError}
+              />
+            ) : null}
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>

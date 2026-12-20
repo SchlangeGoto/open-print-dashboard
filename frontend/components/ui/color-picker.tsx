@@ -92,7 +92,7 @@ export function ColorPicker({
         />
         <span className="font-mono text-xs">{value.toUpperCase()}</span>
       </PopoverTrigger>
-      <PopoverContent className="w-64" align="start">
+      <PopoverContent className="w-64 max-w-[calc(100vw-2rem)]" align="start">
         <div className="grid grid-cols-7 gap-1.5">
           {PRESET_COLORS.map((color) => {
             const selected = normalized === color;

@@ -7,7 +7,7 @@ import { ChevronDown, ChevronUp, ChevronsUpDown, History, Trash2 } from "lucide-
 import { api } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { CoverImage } from "@/components/ui/CoverImage";
 import {
   AlertDialog,
@@ -82,6 +82,7 @@ export default function PrintsPage() {
   const [prints, setPrints] = useState<any[]>([]);
   const [spools, setSpools] = useState<any[]>([]);
   const [filaments, setFilaments] = useState<any[]>([]);
+  const [printers, setPrinters] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -96,16 +97,17 @@ export default function PrintsPage() {
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     try {
-      const [jobs, spoolList, filamentList] = await Promise.all([
+      const [jobs, spoolList, filamentList, printerList] = await Promise.all([
         api.getAllPrintJobs(),
         api.getSpools(),
         api.getFilaments(),
+        api.getPrinters().catch(() => []),
       ]);
       if (seq !== loadSeq.current) return;
       setPrints(jobs);
       setSpools(spoolList);
       setFilaments(filamentList);
-      if (seq !== loadSeq.current) return;
+      setPrinters(printerList);
       setLoadError(null);
     } catch (error) {
       if (seq !== loadSeq.current) return;
@@ -265,7 +267,7 @@ export default function PrintsPage() {
         >
           <SelectTrigger
             size="sm"
-            className="min-w-[190px]"
+            className="w-full sm:w-auto sm:min-w-[190px]"
             aria-label="Filter by filament"
           >
             <SelectValue placeholder="All filaments" />
@@ -308,8 +310,97 @@ export default function PrintsPage() {
           }
         />
       ) : (
-        <Card className="overflow-hidden p-0">
-          <Table>
+        <>
+          <div className="space-y-3 md:hidden" data-testid="prints-mobile-list">
+            {filtered.map((p) => {
+              const filament = getPrintFilament(p, spools, filaments);
+              const printer = printers.find(
+                (item) => item.serial === p.device_id,
+              );
+              return (
+                <Card
+                  key={p.id}
+                  data-testid="print-mobile-card"
+                  className="p-0 transition-colors hover:ring-primary/40"
+                >
+                  <CardContent className="space-y-3 p-4">
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        aria-label={`View ${p.title}`}
+                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        onClick={() => setSelectedPrint(p)}
+                      >
+                        <CoverImage
+                          cover={p.cover}
+                          alt={p.title}
+                          className="size-10 shrink-0 rounded-lg"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-start gap-2">
+                            <p className="min-w-0 break-words text-sm font-medium">
+                              {p.title}
+                            </p>
+                            <Badge variant={getStatusVariant(p.status)}>
+                              {getStatusLabel(p.status)}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 truncate text-xs text-muted-foreground">
+                            {printer?.name ?? p.device_id ?? "Unknown printer"}
+                          </p>
+                        </div>
+                      </button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete ${p.title}`}
+                        className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
+                        onClick={() => setConfirmDelete(p.id)}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {filament ? (
+                        <>
+                          <span
+                            className="size-2 shrink-0 rounded-full ring-1 ring-foreground/10"
+                            style={{
+                              backgroundColor: filament.color_hex ?? "#9ca3af",
+                            }}
+                          />
+                          <span className="min-w-0 truncate">
+                            {filament.color_name} · {filament.material}
+                          </span>
+                        </>
+                      ) : (
+                        <span>Filament not recorded</span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+                      <span>{formatWeight(p.weight)}</span>
+                      <span className="text-right">
+                        {formatDuration(p.duration_seconds)}
+                      </span>
+                      <span>{formatDateTime(p.start_time)}</span>
+                      <span className="text-right">
+                        {p.finished_at
+                          ? formatDateTime(p.finished_at)
+                          : p.status === 4
+                            ? "In progress"
+                            : "—"}
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+
+          <Card className="hidden overflow-hidden p-0 md:block">
+            <Table>
             <TableHeader>
               <TableRow>
                 {COLUMNS.map((col) => (
@@ -408,6 +499,7 @@ export default function PrintsPage() {
             </TableBody>
           </Table>
         </Card>
+        </>
       )}
 
       <AlertDialog

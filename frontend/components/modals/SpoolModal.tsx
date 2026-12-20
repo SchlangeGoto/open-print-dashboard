@@ -126,7 +126,7 @@ export default function SpoolModal({
           {details.map(({ label, value }) => (
             <div key={label} className="rounded-lg border bg-muted/40 p-3">
               <p className="mb-0.5 text-[10px] text-muted-foreground">{label}</p>
-              <p className="text-sm font-medium">{value}</p>
+              <p className="break-words text-sm font-medium">{value}</p>
             </div>
           ))}
         </div>

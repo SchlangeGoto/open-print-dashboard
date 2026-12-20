@@ -123,8 +123,8 @@ export default function PrinterModal({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-start justify-between gap-4 pr-10">
-            <span className="truncate">{printer.name}</span>
+          <DialogTitle className="flex flex-wrap items-start justify-between gap-2 pr-10">
+            <span className="min-w-0 break-words">{printer.name}</span>
             <Badge
               variant={
                 printer.online || liveStatus?.connected ? "success" : "secondary"
@@ -135,7 +135,7 @@ export default function PrinterModal({
           </DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <span>{printer.model ?? "Bambu Lab printer"}</span>
-            <span className="font-mono">{printer.serial}</span>
+            <span className="break-all font-mono">{printer.serial}</span>
             <span className="inline-flex items-center gap-1">
               <Cloud className="size-3" /> Bambu Cloud
             </span>

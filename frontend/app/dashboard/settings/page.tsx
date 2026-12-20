@@ -162,7 +162,7 @@ export default function SettingsPage() {
       <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
         <div>
           <Skeleton className="h-8 w-40" />
-          <Skeleton className="mt-2 h-4 w-80" />
+          <Skeleton className="mt-2 h-4 w-full max-w-80" />
         </div>
         <Skeleton className="h-56 rounded-xl" />
         <div className="grid gap-6 lg:grid-cols-2">

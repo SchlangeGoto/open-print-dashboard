@@ -9,6 +9,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
+  // Next dev compiles routes on first request, which can take a while on a
+  // cold cache. Keep CI timeouts tight since CI runs the pre-built app.
+  timeout: process.env.CI ? 30_000 : 120_000,
+  expect: { timeout: process.env.CI ? 10_000 : 15_000 },
   reporter: process.env.CI
     ? [["list"], ["html", { open: "never" }]]
     : "list",

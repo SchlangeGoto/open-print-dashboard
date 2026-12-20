@@ -38,7 +38,7 @@ radii.
 ## Deliberate exceptions
 
 - **Custom app-shell header**: the tabs hide the native header and use
-  `PageHeader` to keep the dashboard's "Open Print" mark and title rhythm.
+  `PageHeader` to keep the dashboard's OpenPrintDash spool mark and title rhythm.
   This is a product-parity decision; native stack headers remain the default
   for pushed screens.
 - **Ionicons across platforms**: the dashboard uses a single line-icon

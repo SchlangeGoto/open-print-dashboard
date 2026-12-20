@@ -1,6 +1,6 @@
 # TODO
 
-Last updated: 2026-11-12.
+Last updated: 2026-12-20.
 
 This is the single backlog for the project. It combines the human review
 comments from PRs #4–#10, the CodeRabbit findings from those PRs, and product
@@ -348,6 +348,30 @@ reachable in one or two taps.
 - M-02: Mobile filament/spool editing.
 - M-03: Push notifications for print finished/failed and spool loaded.
 - M-04: A full responsive pass over every remaining table, chart and dialog.
+- M-05: Scan success accent flash — after a successful filament scan, show a
+  brief accent-coloured overlay (use `theme.colors.accent`, ~150–250 ms fade)
+  as visual confirmation alongside the existing success haptic. Must not block
+  the camera or replay on retries; respect reduced-motion settings.
+- M-06: Optional scan success sound — a Settings toggle (off by default) that
+  plays a short chime on every successful filament scan, so multiple boxes can
+  be scanned quickly without looking at the screen.
+- M-07: Fix in-app mobile branding — `BrandMark` currently draws a generic
+  Ionicons `disc` and `BrandLockup`/screen headers say "Open Print", while the
+  app icon and site use the spool mark and OpenPrintDash name. Replace the
+  in-app mark with the spool logo and unify the name.
+- M-08: Connect the phone app to the demo through the normal server flow — no
+  extra demo button; entering the demo server URL should work like any other
+  server. Note: `demo.openprintdash.app` is currently a frontend-only in-browser
+  mock with no `/api/v1` backend, so this needs a real API surface for the demo
+  (e.g. a read-only demo backend or seeded demo tenant).
+- M-09: Self-hosted phone pairing by QR — Settings on the web dashboard
+  generates a short-lived pairing QR (server URL + one-time token); the phone
+  scans it to configure the server and sign in without typing the URL and
+  password. Include token expiry, revocation and audit logging.
+- M-10: Verify hosted mobile login end to end — subscribe, accept the owner
+  invite and set a password on the web, then sign in from the phone in Cloud
+  mode and confirm tenant selection and dashboard data work. Document the
+  production configuration still required (Stripe, SMTP, DNS, secrets).
 
 **Acceptance:** every dashboard data view has a phone layout with no horizontal
 page scroll, no clipped actions, and at least one Playwright/mobile smoke test.

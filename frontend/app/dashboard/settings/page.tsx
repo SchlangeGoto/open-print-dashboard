@@ -370,7 +370,13 @@ export default function SettingsPage() {
               </p>
             ) : null}
             {updateError ? (
-              <p className="text-xs text-destructive">{updateError}</p>
+              <p
+                key={updateError}
+                role="alert"
+                className="opd-error-once text-xs text-destructive"
+              >
+                {updateError}
+              </p>
             ) : null}
 
             <div className="flex items-center justify-between gap-3">
@@ -482,8 +488,9 @@ export default function SettingsPage() {
             <CardContent>
               {loadError ? (
                 <div
+                  key={loadError}
                   role="alert"
-                  className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+                  className="opd-error-once rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
                 >
                   <p>Could not load settings: {loadError}</p>
                   <Button

@@ -10,11 +10,16 @@ import {
   Package,
   Pencil,
   Plus,
+  ScanBarcode,
   Trash2,
   Zap,
 } from "lucide-react";
 
 import { api, type Printer } from "@/lib/api";
+import {
+  ActionConfirmationBadge,
+  ErrorAlert,
+} from "@/components/ui/action-feedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -58,23 +63,40 @@ import { formatDate, formatTraySlot, formatWeight } from "@/lib/utils";
 import LoadSpoolModal from "@/components/modals/LoadSpoolModal";
 import SpoolModal from "@/components/modals/SpoolModal";
 
+type SpoolFeedbackLabel = "Saved" | "Loaded" | "Unloaded" | "Scanned";
+
 export default function SpoolsPage() {
   const [spools, setSpools] = useState<any[]>([]);
   const [filaments, setFilaments] = useState<any[]>([]);
   const [printers, setPrinters] = useState<Printer[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionErrorKey, setActionErrorKey] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formErrorKey, setFormErrorKey] = useState(0);
   const [selectedSpool, setSelectedSpool] = useState<any>(null);
   const [loadingSpool, setLoadingSpool] = useState<any>(null);
+  const [unloadingId, setUnloadingId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanCode, setScanCode] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanErrorKey, setScanErrorKey] = useState(0);
   const [recentSpoolId, setRecentSpoolId] = useState<string | null>(null);
+  const [recentSpoolFeedback, setRecentSpoolFeedback] = useState<{
+    id: string;
+    label: SpoolFeedbackLabel;
+  } | null>(null);
   const [settledSpoolIds, setSettledSpoolIds] = useState<Set<string>>(
     () => new Set(),
   );
   const settleTimer = useRef<number | null>(null);
+  const feedbackTimer = useRef<number | null>(null);
 
   const [form, setForm] = useState<{
     filament_id: string;
@@ -101,28 +123,44 @@ export default function SpoolsPage() {
   const isMounted = useRef(true);
   const loadSeq = useRef(0);
 
-  const markRecentSpool = useCallback((id: string | null | undefined) => {
-    if (!id || !isMounted.current) return;
-    if (settleTimer.current !== null) {
-      window.clearTimeout(settleTimer.current);
-    }
-    setRecentSpoolId(id);
-    setSettledSpoolIds((prev) => {
-      if (prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-    settleTimer.current = window.setTimeout(() => {
-      settleTimer.current = null;
-      if (isMounted.current) {
-        setRecentSpoolId(null);
+  const markRecentSpool = useCallback(
+    (
+      id: string | null | undefined,
+      label: SpoolFeedbackLabel = "Saved",
+    ) => {
+      if (!id || !isMounted.current) return;
+      if (settleTimer.current !== null) {
+        window.clearTimeout(settleTimer.current);
       }
-    }, 450);
-  }, []);
+      if (feedbackTimer.current !== null) {
+        window.clearTimeout(feedbackTimer.current);
+      }
+      setRecentSpoolId(id);
+      setRecentSpoolFeedback({ id, label });
+      setSettledSpoolIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      settleTimer.current = window.setTimeout(() => {
+        settleTimer.current = null;
+        if (isMounted.current) {
+          setRecentSpoolId(null);
+        }
+      }, 450);
+      feedbackTimer.current = window.setTimeout(() => {
+        feedbackTimer.current = null;
+        if (isMounted.current) {
+          setRecentSpoolFeedback(null);
+        }
+      }, 1400);
+    },
+    [],
+  );
 
   const load = useCallback(
-    async (settleId?: string | null) => {
+    async (settleId?: string | null, settleLabel: SpoolFeedbackLabel = "Saved") => {
       const seq = ++loadSeq.current;
       try {
         const [sp, fil, devices] = await Promise.all([
@@ -136,7 +174,7 @@ export default function SpoolsPage() {
         setPrinters(devices);
         setLoadError(null);
         if (settleId) {
-          markRecentSpool(settleId);
+          markRecentSpool(settleId, settleLabel);
         }
       } catch (error) {
         if (seq !== loadSeq.current || !isMounted.current) return;
@@ -158,6 +196,10 @@ export default function SpoolsPage() {
       if (settleTimer.current !== null) {
         window.clearTimeout(settleTimer.current);
         settleTimer.current = null;
+      }
+      if (feedbackTimer.current !== null) {
+        window.clearTimeout(feedbackTimer.current);
+        feedbackTimer.current = null;
       }
     };
   }, [load]);
@@ -191,6 +233,7 @@ export default function SpoolsPage() {
       notes: "",
     });
     setEditingId(null);
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -209,6 +252,7 @@ export default function SpoolsPage() {
     });
     setEditingId(s.id);
     setSelectedSpool(null);
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -234,6 +278,7 @@ export default function SpoolsPage() {
       payload.remaining_g = Number(form.remaining_g);
     }
     setSaving(true);
+    setFormError(null);
     try {
       let savedId: string | null = editingId;
       if (editingId) {
@@ -245,9 +290,12 @@ export default function SpoolsPage() {
         toast.success("Spool created");
       }
       setFormOpen(false);
-      await load(savedId);
+      await load(savedId, "Saved");
     } catch (err: any) {
-      toast.error(err.message || "Failed to save");
+      const message = err?.message || "Failed to save";
+      setFormError(message);
+      setFormErrorKey((key) => key + 1);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -261,6 +309,85 @@ export default function SpoolsPage() {
       load();
     } catch {
       toast.error("Failed to delete");
+    }
+  }
+
+  function showActionError(message: string) {
+    setActionError(message);
+    setActionErrorKey((key) => key + 1);
+  }
+
+  async function unloadSpool(spool: any) {
+    await api.unloadSpool(spool.id);
+    toast.success("Spool unloaded");
+    setSelectedSpool(null);
+    setActionError(null);
+    await load(spool.id, "Unloaded");
+  }
+
+  async function handleCardUnload(spool: any) {
+    if (unloadingId) return;
+    setUnloadingId(spool.id);
+    try {
+      await unloadSpool(spool);
+    } catch (err: any) {
+      const message =
+        err instanceof Error ? err.message : "Failed to unload spool";
+      toast.error(message);
+      showActionError(message);
+    } finally {
+      if (isMounted.current) {
+        setUnloadingId(null);
+      }
+    }
+  }
+
+  function openScan() {
+    setScanCode("");
+    setScanError(null);
+    setScanOpen(true);
+  }
+
+  function handleScanOpenChange(open: boolean) {
+    setScanOpen(open);
+    if (!open) {
+      setScanCode("");
+      setScanError(null);
+    }
+  }
+
+  async function handleScan(e: React.FormEvent) {
+    e.preventDefault();
+    const code = scanCode.trim();
+    if (!code) {
+      setScanError("Enter or scan a filament barcode.");
+      setScanErrorKey((key) => key + 1);
+      return;
+    }
+    setScanBusy(true);
+    setScanError(null);
+    try {
+      const result = await api.scanBarcode(code);
+      if (!result.found || !result.spool?.id) {
+        setScanError("Barcode not recognized. Check the code and try again.");
+        setScanErrorKey((key) => key + 1);
+        return;
+      }
+      const scannedId = String(result.spool.id);
+      toast.success(
+        result.created === false ? "Existing spool found" : "Spool scanned",
+      );
+      setScanOpen(false);
+      setScanCode("");
+      await load(scannedId, "Scanned");
+    } catch (err: any) {
+      const message =
+        err instanceof Error ? err.message : "Failed to scan barcode";
+      setScanError(message);
+      setScanErrorKey((key) => key + 1);
+      toast.error(message);
+    } finally {
+      setScanBusy(false);
     }
   }
 
@@ -279,14 +406,17 @@ export default function SpoolsPage() {
       }
     >
     <div className="space-y-6 pb-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold">Spools</h1>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {spools.length} spools tracked
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={openScan}>
+            <ScanBarcode /> Scan Barcode
+          </Button>
           <Button size="sm" onClick={openCreate} disabled={filaments.length === 0}>
             <Plus /> Add Spool
           </Button>
@@ -301,11 +431,20 @@ export default function SpoolsPage() {
 
       {loadError ? (
         <div
+          key={loadError}
           role="alert"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          className="opd-error-once rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
         >
           Could not refresh: {loadError}. Showing the last known data.
         </div>
+      ) : null}
+
+      {actionError ? (
+        <ErrorAlert
+          key={actionErrorKey}
+          errorKey={actionErrorKey}
+          message={actionError}
+        />
       ) : null}
 
       {spools.length === 0 ? (
@@ -334,6 +473,10 @@ export default function SpoolsPage() {
                 ? Math.round((s.remaining_g / s.total_weight_g) * 100)
                 : 0;
             const settled = recentSpoolId === s.id;
+            const feedback =
+              recentSpoolFeedback && recentSpoolFeedback.id === s.id
+                ? recentSpoolFeedback.label
+                : null;
             const animationClass = settled
               ? "opd-item-settled"
               : settledSpoolIds.has(s.id)
@@ -351,6 +494,13 @@ export default function SpoolsPage() {
                     : { animationDelay: `${Math.min(spoolIndex, 11) * 35}ms` }
                 }
               >
+                {feedback ? (
+                  <ActionConfirmationBadge
+                    key={feedback}
+                    label={feedback}
+                    className="bottom-14"
+                  />
+                ) : null}
                 <CardContent className="flex flex-col gap-3">
                   <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-1">
                     {s.active ? (
@@ -471,17 +621,33 @@ export default function SpoolsPage() {
                     </span>
                   </div>
 
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLoadingSpool(s);
-                    }}
-                  >
-                    <Zap /> {s.printer_id ? "Move Spool" : "Load Spool"}
-                  </Button>
+                  <div className="flex flex-col gap-1.5 sm:flex-row">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full sm:flex-1"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLoadingSpool(s);
+                      }}
+                    >
+                      <Zap /> {s.printer_id ? "Move Spool" : "Load Spool"}
+                    </Button>
+                    {s.printer_id || s.active ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full sm:w-auto"
+                        disabled={unloadingId === s.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleCardUnload(s);
+                        }}
+                      >
+                        <Archive /> Unload
+                      </Button>
+                    ) : null}
+                  </div>
                 </CardContent>
               </Card>
             );
@@ -489,7 +655,13 @@ export default function SpoolsPage() {
         </div>
       )}
 
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+      <Dialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setFormError(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{editingId ? "Edit Spool" : "Add Spool"}</DialogTitle>
@@ -599,12 +771,64 @@ export default function SpoolsPage() {
               />
             </Field>
 
+            {formError ? (
+              <ErrorAlert
+                key={formErrorKey}
+                errorKey={formErrorKey}
+                message={formError}
+              />
+            ) : null}
+
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
                 Cancel
               </Button>
               <LoadingButton type="submit" loading={saving}>
                 {editingId ? "Update" : "Create"}
+              </LoadingButton>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={scanOpen} onOpenChange={handleScanOpenChange}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Scan Barcode</DialogTitle>
+            <DialogDescription>
+              Scan a filament barcode with a USB or Bluetooth scanner, or type
+              the code and submit.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleScan} className="space-y-4">
+            <Field>
+              <FieldLabel htmlFor="spool-barcode">Barcode</FieldLabel>
+              <Input
+                id="spool-barcode"
+                placeholder="6975337032380"
+                value={scanCode}
+                onChange={(e) => setScanCode(e.target.value)}
+                autoComplete="off"
+                autoFocus
+              />
+            </Field>
+            {scanError ? (
+              <ErrorAlert
+                key={scanErrorKey}
+                errorKey={scanErrorKey}
+                message={scanError}
+              />
+            ) : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleScanOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <LoadingButton type="submit" loading={scanBusy}>
+                <ScanBarcode /> Scan
               </LoadingButton>
             </DialogFooter>
           </form>
@@ -644,6 +868,13 @@ export default function SpoolsPage() {
           spool={selectedSpool}
           filament={getFilament(selectedSpool.filament_id)}
           onClose={() => setSelectedSpool(null)}
+          onUnload={
+            selectedSpool.active
+              ? async () => {
+                  await unloadSpool(selectedSpool);
+                }
+              : undefined
+          }
           onRequestLoad={(spool) => {
             setSelectedSpool(null);
             setLoadingSpool(spool);
@@ -660,7 +891,7 @@ export default function SpoolsPage() {
           onClose={() => setLoadingSpool(null)}
           onLoaded={async () => {
             const loadedId = loadingSpool?.id as string | undefined;
-            await load(loadedId);
+            await load(loadedId, "Loaded");
           }}
         />
       ) : null}

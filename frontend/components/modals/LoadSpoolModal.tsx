@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "@/lib/toast";
 
 import { api, type Printer } from "@/lib/api";
+import { ErrorAlert } from "@/components/ui/action-feedback";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -62,13 +63,22 @@ export default function LoadSpoolModal({
       : "external",
   );
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState(0);
+
+  function showError(message: string) {
+    setError(message);
+    setErrorKey((key) => key + 1);
+    toast.error(message);
+  }
 
   async function handleLoad() {
     if (!printerId) {
-      toast.error("Choose a printer first");
+      showError("Choose a printer first");
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       let amsId: number | undefined;
       let trayId: number | undefined;
@@ -84,7 +94,9 @@ export default function LoadSpoolModal({
       onClose();
       await onLoaded();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to load spool");
+      showError(
+        error instanceof Error ? error.message : "Failed to load spool",
+      );
     } finally {
       setLoading(false);
     }
@@ -171,6 +183,10 @@ export default function LoadSpoolModal({
             </Field>
           </>
         )}
+
+        {error ? (
+          <ErrorAlert key={errorKey} errorKey={errorKey} message={error} />
+        ) : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

@@ -78,6 +78,81 @@ async function readSettled(page: Page) {
   });
 }
 
+type ConfirmationWatch = {
+  __confirmSeen?: boolean;
+  __confirmLabel?: string;
+  __confirmAnimation?: string;
+  __confirmIterationCount?: string;
+  __confirmDuration?: string;
+  __stopConfirmObserver?: () => void;
+};
+
+// Captures the transient confirmation badge even if it auto-clears quickly.
+async function watchConfirmation(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as ConfirmationWatch;
+    w.__stopConfirmObserver?.();
+    w.__confirmSeen = false;
+    w.__confirmLabel = undefined;
+    w.__confirmAnimation = undefined;
+    w.__confirmIterationCount = undefined;
+    w.__confirmDuration = undefined;
+    const record = () => {
+      const el = document.querySelector(
+        '[data-slot="action-confirmation"]',
+      );
+      if (!el) return;
+      w.__confirmSeen = true;
+      w.__confirmLabel = el.textContent?.trim();
+      const style = getComputedStyle(el);
+      w.__confirmAnimation = style.animationName;
+      w.__confirmIterationCount = style.animationIterationCount;
+      w.__confirmDuration = style.animationDuration;
+    };
+    const observer = new MutationObserver(record);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    w.__stopConfirmObserver = () => observer.disconnect();
+    record();
+  });
+}
+
+async function readConfirmation(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as ConfirmationWatch;
+    return {
+      seen: w.__confirmSeen === true,
+      label: w.__confirmLabel,
+      animation: w.__confirmAnimation,
+      iterationCount: w.__confirmIterationCount,
+      duration: w.__confirmDuration,
+    };
+  });
+}
+
+async function expectConfirmation(
+  page: Page,
+  label: string,
+  reducedMotion: "no-preference" | "reduce",
+) {
+  await expect
+    .poll(async () => (await readConfirmation(page)).seen)
+    .toBe(true);
+  const info = await readConfirmation(page);
+  expect(info.label).toBe(label);
+  if (reducedMotion === "reduce") {
+    expect(info.animation).toBe("none");
+  } else {
+    expect(info.animation).toBe("opd-confirm-in");
+    expect(info.iterationCount).toBe("1");
+    expect(info.duration).toBe("0.12s");
+  }
+}
+
 async function expectWithinViewport(
   locator: Locator,
   viewport: PhoneViewport,
@@ -853,6 +928,229 @@ test.describe("motion and charts", () => {
           }),
         )
         .toMatchObject({ opacity: "1", transform: "none" });
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+});
+
+test.describe("action feedback", () => {
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`spool save, load, unload and scan confirm once and clear with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/dashboard/spools");
+      await expect(
+        page.getByRole("heading", { name: "Spools", level: 1 }),
+      ).toBeVisible();
+
+      // Save: create a spool and check the "Saved" confirmation.
+      await page.getByRole("button", { name: "Add Spool" }).click();
+      const formDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(formDialog).toBeVisible();
+      await formDialog.locator("#remaining").fill("742");
+      await watchConfirmation(page);
+      await formDialog.getByRole("button", { name: "Create" }).click();
+      await expect(formDialog).toBeHidden();
+
+      const createdCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: "742 g" });
+      await expect(createdCard).toHaveCount(1);
+      await expect(createdCard).toContainText("742 g");
+      await expectConfirmation(page, "Saved", reducedMotion);
+
+      const badge = createdCard.locator('[data-slot="action-confirmation"]');
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText("Saved");
+      const layoutWithBadge = await createdCard.evaluate((el) => {
+        const card = el as HTMLElement;
+        return {
+          width: card.offsetWidth,
+          height: card.offsetHeight,
+          top: card.offsetTop,
+        };
+      });
+      await expect(badge).toHaveCount(0, { timeout: 3_000 });
+      const layoutAfterBadge = await createdCard.evaluate((el) => {
+        const card = el as HTMLElement;
+        return {
+          width: card.offsetWidth,
+          height: card.offsetHeight,
+          top: card.offsetTop,
+        };
+      });
+      expect(layoutAfterBadge).toEqual(layoutWithBadge);
+      await expect(createdCard.locator("[data-spool-fill]")).toHaveAttribute(
+        "data-fill-pct",
+        "74",
+      );
+
+      // Load: choose the printer and check the "Loaded" confirmation.
+      await createdCard.getByRole("button", { name: "Load Spool" }).click();
+      const loadDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(loadDialog).toBeVisible();
+      await watchConfirmation(page);
+      await loadDialog.getByRole("button", { name: "Load spool" }).click();
+      await expect(loadDialog).toBeHidden();
+
+      await expect(createdCard).toContainText("Active");
+      await expect(createdCard).toContainText("Loaded on");
+      await expectConfirmation(page, "Loaded", reducedMotion);
+      await expect(createdCard).toContainText("742 g");
+      await expect(
+        page.locator('[data-slot="action-confirmation"]'),
+      ).toHaveCount(0, { timeout: 3_000 });
+
+      // Unload: active spool exposes the action and shows "Unloaded".
+      const unloadButton = createdCard.getByRole("button", { name: "Unload" });
+      await expect(unloadButton).toBeVisible();
+      await watchConfirmation(page);
+      await unloadButton.click();
+
+      await expect(createdCard).toContainText("Stored");
+      await expect(createdCard).not.toContainText("Loaded on");
+      await expectConfirmation(page, "Unloaded", reducedMotion);
+      await expect(createdCard.locator("[data-spool-fill]")).toHaveAttribute(
+        "data-fill-pct",
+        "74",
+      );
+      await expect(
+        page.locator('[data-slot="action-confirmation"]'),
+      ).toHaveCount(0, { timeout: 3_000 });
+
+      // Scan: a known catalog barcode creates a spool and shows "Scanned".
+      await page.getByRole("button", { name: "Scan Barcode" }).click();
+      const scanDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(scanDialog).toBeVisible();
+      await scanDialog.locator("#spool-barcode").fill("6975337032380");
+      await watchConfirmation(page);
+      await scanDialog
+        .getByRole("button", { name: "Scan", exact: true })
+        .click();
+      await expect(scanDialog).toBeHidden();
+
+      const scannedCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: "Mandarin Orange" });
+      await expect(scannedCard).toHaveCount(1);
+      await expect(scannedCard).toContainText("Mandarin Orange");
+      await expectConfirmation(page, "Scanned", reducedMotion);
+      await expect(scannedCard).toContainText("1.00 kg");
+      await expect(
+        page.locator('[data-slot="action-confirmation"]'),
+      ).toHaveCount(0, { timeout: 3_000 });
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`filament save confirms once and clears with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/dashboard/filaments");
+      await expect(
+        page.getByRole("heading", { name: "Filaments", level: 1 }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Add Filament" }).click();
+      const formDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(formDialog).toBeVisible();
+      await formDialog.locator("#brand").fill("Confirm Labs");
+      await formDialog.locator("#color-name").fill("Confirm Teal");
+      await watchConfirmation(page);
+      await formDialog.getByRole("button", { name: "Create" }).click();
+      await expect(formDialog).toBeHidden();
+
+      const createdCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: "Confirm Teal" });
+      await expect(createdCard).toHaveCount(1);
+      await expect(createdCard).toContainText("Confirm Labs");
+      await expectConfirmation(page, "Saved", reducedMotion);
+      const badge = createdCard.locator('[data-slot="action-confirmation"]');
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText("Saved");
+      await expect(badge).toHaveCount(0, { timeout: 3_000 });
+      await expect(createdCard).toContainText("Confirm Teal");
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`invalid barcode plays the error shake once and never loops with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/dashboard/spools");
+      await expect(
+        page.getByRole("heading", { name: "Spools", level: 1 }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Scan Barcode" }).click();
+      const scanDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(scanDialog).toBeVisible();
+      const input = scanDialog.locator("#spool-barcode");
+      const scanButton = scanDialog.getByRole("button", {
+        name: "Scan",
+        exact: true,
+      });
+      const alert = scanDialog.locator('[role="alert"].opd-error-once');
+      const readAnimation = () =>
+        alert.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return {
+            animation: style.animationName,
+            iterationCount: style.animationIterationCount,
+            duration: style.animationDuration,
+          };
+        });
+
+      await input.fill("INVALID");
+      await scanButton.click();
+      await expect(alert).toBeVisible();
+      await expect(alert).toContainText(/not recognized/i);
+
+      const initial = await readAnimation();
+      if (reducedMotion === "reduce") {
+        expect(initial.animation).toBe("none");
+      } else {
+        expect(initial.animation).toBe("opd-error-once");
+        expect(initial.iterationCount).toBe("1");
+        expect(initial.duration).toBe("0.26s");
+      }
+      await expect(scanDialog).toBeVisible();
+      await expect(alert).toBeVisible();
+      const firstAlert = await alert.elementHandle();
+
+      // Re-submitting a bad code remounts the alert and replays once for the
+      // new attempt, still with a single finite iteration and one alert node.
+      await input.fill("INVALID");
+      await scanButton.click();
+      await expect(alert).toBeVisible();
+      await expect(scanDialog.locator('[role="alert"].opd-error-once')).toHaveCount(
+        1,
+      );
+      const secondAlert = await alert.elementHandle();
+      expect(firstAlert).not.toBeNull();
+      expect(secondAlert).not.toBeNull();
+      expect(
+        await page.evaluate(
+          ([a, b]) => a !== b,
+          [firstAlert, secondAlert] as const,
+        ),
+      ).toBe(true);
+      await firstAlert?.dispose();
+      await secondAlert?.dispose();
+      const repeated = await readAnimation();
+      if (reducedMotion === "reduce") {
+        expect(repeated.animation).toBe("none");
+      } else {
+        expect(repeated.animation).toBe("opd-error-once");
+        expect(repeated.iterationCount).toBe("1");
+        expect(repeated.duration).toBe("0.26s");
+      }
       await expectNoHorizontalOverflow(page);
     });
   }

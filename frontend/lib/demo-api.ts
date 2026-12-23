@@ -101,7 +101,7 @@ function createBarcodeSpool(
     source: "barcode",
     active: false,
     printer_id: null,
-    price_per_kg: null,
+    price_per_kg: filament.default_price_per_kg ?? null,
     purchased_at: null,
     last_used_at: null,
     notes: null,
@@ -511,6 +511,10 @@ export const demoApi: ApiShape = {
         patch.remaining_unknown = false;
       }
       updated = { ...spool, ...patch };
+      // Match the backend: unloading clears the printer slot too.
+      if (Object.prototype.hasOwnProperty.call(patch, "active") && !patch.active) {
+        updated = { ...updated, printer_id: null, ams_id: null, tray_id: null };
+      }
       return updated;
     });
     save("spools", spools);
@@ -600,34 +604,101 @@ export const demoApi: ApiShape = {
   },
 
   scanBarcode: (code, create = true) => {
-    const catalog = DEMO_BARCODES[code] ?? null;
-    const map = getBarcodeMap();
-    let filament = map[code]
-      ? getFilamentsRaw().find((item) => item.id === map[code])
-      : null;
-
-    if (!filament && catalog) {
-      filament = ensureCatalogFilament(catalog);
-      save("barcode-map", { ...map, [code]: filament.id });
-    }
-
-    if (!filament) {
+    const normalized = typeof code === "string" ? code.trim() : "";
+    const catalog = DEMO_BARCODES[normalized] ?? null;
+    // Valid retail barcodes (EAN/UPC) are 8-14 digits. Anything else that is
+    // not a known catalog barcode is rejected as unrecognized.
+    const looksLikeBarcode = /^\d{8,14}$/.test(normalized);
+    if (!normalized || (!catalog && !looksLikeBarcode)) {
       return delay({
         found: false,
-        code,
+        code: normalized,
         filament: null,
         spool: null,
         suggested_filament: null,
       });
     }
 
+    const map = getBarcodeMap();
+    let filament = map[normalized]
+      ? getFilamentsRaw().find((item) => item.id === map[normalized])
+      : null;
+
+    if (!filament && catalog) {
+      if (create) {
+        filament = ensureCatalogFilament(catalog);
+        save("barcode-map", { ...map, [normalized]: filament.id });
+      } else {
+        filament =
+          getFilamentsRaw().find(
+            (item) =>
+              item.bambu_info_idx === catalog.bambu_info_idx &&
+              item.color_hex === catalog.color_hex,
+          ) ?? null;
+        if (!filament) {
+          return delay({
+            found: false,
+            code: normalized,
+            filament: null,
+            spool: null,
+            suggested_filament: catalog,
+          });
+        }
+      }
+    } else if (!filament && looksLikeBarcode && create) {
+      // Demo convenience: an unknown but well-formed barcode still creates a
+      // deterministic filament so the scan feedback can be exercised.
+      const palette = [
+        "#22c55e",
+        "#3b82f6",
+        "#f97316",
+        "#e11d48",
+        "#a855f7",
+        "#14b8a6",
+      ];
+      const colorIndex =
+        [...normalized].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) %
+        palette.length;
+      filament = {
+        id: newId(),
+        brand: "Bambu Lab",
+        material: "PLA",
+        color_name: `Scanned ${normalized.slice(-4)}`,
+        color_hex: palette[colorIndex],
+        bambu_info_idx: "GFL99",
+        spool_weight_g: 1000,
+        nozzle_temp_min: 190,
+        nozzle_temp_max: 220,
+        bed_temp: 45,
+        notes: `Barcode ${normalized}`,
+        created_at: new Date().toISOString(),
+      };
+      save("filaments", [...getFilamentsRaw(), filament]);
+      save("barcode-map", { ...map, [normalized]: filament.id });
+    }
+
+    if (!filament) {
+      return delay({
+        found: false,
+        code: normalized,
+        filament: null,
+        spool: null,
+        suggested_filament: null,
+      });
+    }
+
+    const existing = getSpoolsRaw().filter(
+      (spool) => spool.barcode === normalized,
+    );
     return delay({
       found: true,
-      code,
+      code: normalized,
       filament,
-      spool: create ? createBarcodeSpool(code, filament) : null,
-      created: false,
-      existing_spools: [],
+      spool: create
+        ? createBarcodeSpool(normalized, filament)
+        : (existing[0] ?? null),
+      created: Boolean(create),
+      existing_spools: existing,
       suggested_filament: null,
     });
   },

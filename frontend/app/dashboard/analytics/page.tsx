@@ -298,12 +298,12 @@ function UsageBarChart({ data, label }: { data: UsageDatum[]; label: string }) {
   } satisfies ChartConfig;
 
   return (
-    <ChartContainer config={config}>
+    <ChartContainer config={config} className="w-full">
       <BarChart
         accessibilityLayer
         layout="vertical"
         data={data}
-        margin={{ left: 0 }}
+        margin={{ left: 0, right: 8 }}
       >
         <XAxis type="number" dataKey="value" hide />
         <YAxis
@@ -631,7 +631,7 @@ export default function AnalyticsPage() {
             {RANGE_LABELS[range]} · {selectedPrinterLabel} · {stats.total} jobs
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Select
             value={printerFilter}
             onValueChange={(value) => setPrinterFilter(value ?? "all")}
@@ -639,7 +639,7 @@ export default function AnalyticsPage() {
           >
             <SelectTrigger
               size="sm"
-              className="min-w-[180px]"
+              className="w-full sm:w-auto sm:min-w-[180px]"
               aria-label="Filter by printer"
             >
               <SelectValue placeholder="All printers" />
@@ -663,6 +663,7 @@ export default function AnalyticsPage() {
             variant="outline"
             size="sm"
             spacing={0}
+            className="flex-wrap"
             aria-label="Analytics range"
           >
             {RANGE_OPTIONS.map((option) => (
@@ -755,8 +756,8 @@ export default function AnalyticsPage() {
       </div>
 
       <Card>
-        <CardHeader className="flex-row items-center justify-between space-y-0">
-          <div>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
+          <div className="min-w-0">
             <CardTitle>Print Activity</CardTitle>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {RANGE_LABELS[range]} · {formatMetricValue(activityTotal, metric)}
@@ -771,6 +772,7 @@ export default function AnalyticsPage() {
             size="sm"
             spacing={0}
             aria-label="Activity metric"
+            className="flex-wrap"
           >
             {(["count", "weight", "cost"] as Metric[]).map((value) => (
               <ToggleGroupItem key={value} value={value}>

@@ -275,7 +275,7 @@ export default function FilamentsPage() {
                     </Button>
                   </div>
 
-                  <div className="flex items-center gap-3 pr-20">
+                  <div className="flex items-center gap-3 pr-24">
                     <div
                       className="size-12 shrink-0 rounded-xl border shadow-inner"
                       style={{ backgroundColor: f.color_hex }}
@@ -333,7 +333,7 @@ export default function FilamentsPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="brand">Brand</FieldLabel>
                 <Input
@@ -368,7 +368,7 @@ export default function FilamentsPage() {
               </Field>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="color-name">Color Name</FieldLabel>
                 <Input
@@ -389,7 +389,7 @@ export default function FilamentsPage() {
               </Field>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="nozzle-min">Nozzle Min °C</FieldLabel>
                 <Input
@@ -419,7 +419,7 @@ export default function FilamentsPage() {
               </Field>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="bambu-idx">Bambu Info Index</FieldLabel>
                 <Input

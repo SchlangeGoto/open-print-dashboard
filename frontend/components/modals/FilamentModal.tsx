@@ -61,24 +61,26 @@ export default function FilamentModal({
       >
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-3 pr-10">
+            <DialogTitle className="flex items-start gap-3 pr-10">
               <span
                 className="size-10 shrink-0 rounded-xl border-2 border-border"
                 style={{ backgroundColor: filament?.color_hex }}
               />
-              <span className="flex items-center gap-2">
-                {filament?.color_name}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span className="min-w-0 break-words">
+                  {filament?.color_name}
+                </span>
                 <Badge variant="secondary">{filament?.material}</Badge>
               </span>
             </DialogTitle>
             <DialogDescription>{filament?.brand}</DialogDescription>
           </DialogHeader>
 
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {stats.map(({ label, value }) => (
               <div key={label} className="rounded-lg border bg-muted/40 p-3">
                 <p className="mb-0.5 text-[10px] text-muted-foreground">{label}</p>
-                <p className="text-sm font-medium">{value}</p>
+                <p className="break-words text-sm font-medium">{value}</p>
               </div>
             ))}
           </div>
@@ -88,7 +90,7 @@ export default function FilamentModal({
               <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Spools ({spools.length})
               </p>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {spools.map((spool) => {
                   const unknown = Boolean(spool.remaining_unknown);
                   const pct = unknown

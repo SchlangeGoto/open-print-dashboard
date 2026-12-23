@@ -114,7 +114,7 @@ export default function PrinterSettingsModal({
           </DialogHeader>
 
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="printer-name">Name</FieldLabel>
                 <Input
@@ -158,9 +158,9 @@ export default function PrinterSettingsModal({
                   <Trash2 /> Remove
                 </Button>
               ) : (
-                <span />
+                <span className="hidden sm:block" />
               )}
-              <div className="flex gap-2">
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
                 <Button type="button" variant="outline" onClick={onClose}>
                   Cancel
                 </Button>

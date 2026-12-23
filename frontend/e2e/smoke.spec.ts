@@ -1,4 +1,91 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+
+type PhoneViewport = {
+  width: number;
+  height: number;
+};
+
+const PHONE_VIEWPORTS: PhoneViewport[] = [
+  { width: 375, height: 812 },
+  { width: 390, height: 844 },
+];
+
+const DASHBOARD_ROUTES = [
+  "/dashboard",
+  "/dashboard/printers",
+  "/dashboard/prints",
+  "/dashboard/filaments",
+  "/dashboard/spools",
+  "/dashboard/analytics",
+  "/dashboard/settings",
+] as const;
+
+async function expectNoHorizontalOverflow(page: Page) {
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+}
+
+async function expectWithinViewport(
+  locator: Locator,
+  viewport: PhoneViewport,
+  label: string,
+) {
+  await expect(locator).toBeVisible();
+  await expect(async () => {
+    const box = await locator.boundingBox();
+    expect(box, `${label} bounding box`).not.toBeNull();
+    expect(box!.x, `${label} left edge`).toBeGreaterThanOrEqual(-1);
+    expect(box!.y, `${label} top edge`).toBeGreaterThanOrEqual(-1);
+    expect(box!.x + box!.width, `${label} right edge`).toBeLessThanOrEqual(
+      viewport.width + 1,
+    );
+    expect(box!.y + box!.height, `${label} bottom edge`).toBeLessThanOrEqual(
+      viewport.height + 1,
+    );
+  }).toPass({ timeout: 5_000 });
+}
+
+async function expectFitsHorizontally(
+  locator: Locator,
+  viewport: PhoneViewport,
+  label: string,
+) {
+  await expect(locator).toBeVisible();
+  await expect(async () => {
+    const box = await locator.boundingBox();
+    expect(box, `${label} bounding box`).not.toBeNull();
+    expect(box!.width, `${label} width`).toBeGreaterThan(0);
+    expect(box!.x, `${label} left edge`).toBeGreaterThanOrEqual(-1);
+    expect(box!.x + box!.width, `${label} right edge`).toBeLessThanOrEqual(
+      viewport.width + 1,
+    );
+  }).toPass({ timeout: 5_000 });
+}
+
+async function expectReachable(
+  locator: Locator,
+  viewport: PhoneViewport,
+  label: string,
+) {
+  await expect(locator).toBeVisible();
+  await locator.scrollIntoViewIfNeeded();
+  await expectWithinViewport(locator, viewport, label);
+  await expect(locator).toBeEnabled();
+}
+
+async function closeDialog(dialog: Locator) {
+  const close = dialog.locator('[data-slot="dialog-close"]');
+  await expect(close).toBeVisible();
+  await close.click();
+  await expect(dialog).toBeHidden();
+}
 
 test.describe("demo dashboard", () => {
   test("loads the dashboard with demo data", async ({ page }) => {
@@ -75,62 +162,321 @@ test.describe("demo dashboard", () => {
 });
 
 test.describe("phone viewport", () => {
-  const routes = [
-    "/dashboard",
-    "/dashboard/printers",
-    "/dashboard/prints",
-    "/dashboard/filaments",
-    "/dashboard/spools",
-    "/dashboard/analytics",
-    "/dashboard/settings",
-  ] as const;
+  for (const viewport of PHONE_VIEWPORTS) {
+    const size = `${viewport.width}x${viewport.height}`;
 
-  for (const path of routes) {
-    test(`does not scroll sideways on ${path}`, async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(path);
+    test(`all dashboard routes fit without sideways scroll at ${size}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+
+      for (const path of DASHBOARD_ROUTES) {
+        await page.goto(path);
+        await expect(
+          page.getByRole("heading", { level: 1 }).first(),
+        ).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+
+        if (path === "/dashboard" || path === "/dashboard/analytics") {
+          const charts = page.locator('[data-slot="chart"]');
+          await expect(charts.first()).toBeVisible();
+          if (path === "/dashboard/analytics") {
+            await expect
+              .poll(async () => charts.count())
+              .toBeGreaterThanOrEqual(3);
+          }
+          const count = await charts.count();
+          expect(count).toBeGreaterThanOrEqual(1);
+          for (let index = 0; index < count; index += 1) {
+            const chart = charts.nth(index);
+            await chart.scrollIntoViewIfNeeded();
+            await expectFitsHorizontally(
+              chart,
+              viewport,
+              `${path} chart ${index}`,
+            );
+            await expectFitsHorizontally(
+              chart.locator("svg").first(),
+              viewport,
+              `${path} chart ${index} surface`,
+            );
+          }
+        }
+
+        if (path === "/dashboard/analytics") {
+          const printerFilter = page.locator(
+            '[aria-label="Filter by printer"]',
+          );
+          const rangeGroup = page.locator('[aria-label="Analytics range"]');
+          const metricGroup = page.locator('[aria-label="Activity metric"]');
+          const activityTitle = page.getByText("Print Activity", {
+            exact: true,
+          });
+
+          await printerFilter.scrollIntoViewIfNeeded();
+          await expectFitsHorizontally(
+            printerFilter,
+            viewport,
+            "printer filter",
+          );
+          await expectFitsHorizontally(rangeGroup, viewport, "range toggle");
+          await metricGroup.scrollIntoViewIfNeeded();
+          await expectFitsHorizontally(metricGroup, viewport, "metric toggle");
+          await expectFitsHorizontally(
+            activityTitle,
+            viewport,
+            "activity title",
+          );
+          await expectNoHorizontalOverflow(page);
+        }
+      }
+    });
+
+    test(`prints page keeps mobile cards and actions usable at ${size}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/dashboard/prints");
       await expect(
-        page.getByRole("heading", { level: 1 }).first(),
+        page.getByRole("heading", { name: "Print Jobs", level: 1 }),
       ).toBeVisible();
 
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth,
+      const cards = page.getByTestId("print-mobile-card");
+      await expect(cards.first()).toBeVisible();
+      expect(await cards.count()).toBeGreaterThan(0);
+      await expect(page.locator('[data-slot="table-container"]')).toBeHidden();
+      await expectNoHorizontalOverflow(page);
+
+      const firstCard = cards.first();
+      const firstCardBox = await firstCard.boundingBox();
+      expect(firstCardBox).not.toBeNull();
+
+      const initialDeleteButton = firstCard.getByRole("button", {
+        name: /^Delete /,
+      });
+      await expectWithinViewport(
+        initialDeleteButton,
+        viewport,
+        "initial mobile print delete button",
       );
-      expect(overflow).toBeLessThanOrEqual(1);
+      const deleteBox = await initialDeleteButton.boundingBox();
+      expect(deleteBox).not.toBeNull();
+      expect(deleteBox!.x).toBeGreaterThanOrEqual(firstCardBox!.x);
+      expect(deleteBox!.x + deleteBox!.width).toBeLessThanOrEqual(
+        firstCardBox!.x + firstCardBox!.width + 1,
+      );
+      expect(deleteBox!.y).toBeGreaterThanOrEqual(0);
+      expect(deleteBox!.y + deleteBox!.height).toBeLessThanOrEqual(
+        viewport.height + 1,
+      );
+
+      // Narrowing to a small list keeps the interactive dialog checks quick
+      // while exercising the same mobile card component.
+      await page.getByRole("button", { name: /^Printing/ }).click();
+      await expect(cards).toHaveCount(2);
+      const activeCard = cards.first();
+
+      const deleteButton = activeCard.getByRole("button", {
+        name: /^Delete /,
+      });
+      await deleteButton.click();
+      const confirm = page.locator('[data-slot="alert-dialog-content"]');
+      await expect(confirm).toBeVisible();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expectWithinViewport(confirm, viewport, "delete print dialog");
+      await expectReachable(
+        confirm.getByRole("button", { name: "Cancel" }),
+        viewport,
+        "delete print cancel",
+      );
+      await expectReachable(
+        confirm.getByRole("button", { name: "Delete" }),
+        viewport,
+        "delete print confirm",
+      );
+      await confirm.getByRole("button", { name: "Cancel" }).click();
+      await expect(confirm).toBeHidden();
+
+      await activeCard.getByRole("button", { name: /^View / }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await expectWithinViewport(dialog, viewport, "print job modal");
+      await expectWithinViewport(
+        dialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "print job close",
+      );
+      await closeDialog(dialog);
+    });
+
+    test(`filament form and detail dialogs fit at ${size}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/dashboard/filaments");
+      await expect(
+        page.getByRole("heading", { name: "Filaments", level: 1 }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Add Filament" }).click();
+      const formDialog = page.getByRole("dialog");
+      await expect(formDialog).toBeVisible();
+      await expectWithinViewport(formDialog, viewport, "filament dialog");
+
+      const colorTrigger = formDialog.locator("#color-hex");
+      await colorTrigger.scrollIntoViewIfNeeded();
+      await colorTrigger.click();
+      const popover = page.locator('[data-slot="popover-content"]');
+      await expectWithinViewport(popover, viewport, "color picker popover");
+      await page.keyboard.press("Escape");
+      await expect(popover).toBeHidden();
+
+      await expectWithinViewport(
+        formDialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "filament close",
+      );
+      await expectReachable(
+        formDialog.getByRole("button", { name: "Create" }),
+        viewport,
+        "filament create",
+      );
+      await closeDialog(formDialog);
+
+      await page.getByRole("button", { name: /^View / }).first().click();
+      const detailDialog = page.getByRole("dialog");
+      await expect(detailDialog).toBeVisible();
+      await expectWithinViewport(
+        detailDialog,
+        viewport,
+        "filament detail modal",
+      );
+      await expectWithinViewport(
+        detailDialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "filament detail close",
+      );
+      await closeDialog(detailDialog);
+    });
+
+    test(`spool form and detail dialogs fit at ${size}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/dashboard/spools");
+      await expect(
+        page.getByRole("heading", { name: "Spools", level: 1 }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Add Spool" }).click();
+      const formDialog = page.getByRole("dialog");
+      await expect(formDialog).toBeVisible();
+      await expectWithinViewport(formDialog, viewport, "spool dialog");
+      await expectWithinViewport(
+        formDialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "spool close",
+      );
+      await expectReachable(
+        formDialog.getByRole("button", { name: "Create" }),
+        viewport,
+        "spool create",
+      );
+      await closeDialog(formDialog);
+
+      await page.getByRole("button", { name: /^View / }).first().click();
+      const detailDialog = page.getByRole("dialog");
+      await expect(detailDialog).toBeVisible();
+      await expectWithinViewport(detailDialog, viewport, "spool detail modal");
+      await expectWithinViewport(
+        detailDialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "spool detail close",
+      );
+      await closeDialog(detailDialog);
+
+      await page
+        .getByRole("button", { name: /^(Load|Move) Spool/ })
+        .first()
+        .click();
+      const loadDialog = page.getByRole("dialog");
+      await expect(loadDialog).toBeVisible();
+      await expectWithinViewport(loadDialog, viewport, "load spool modal");
+      await expectReachable(
+        loadDialog.getByRole("button", { name: "Cancel" }),
+        viewport,
+        "load spool cancel",
+      );
+      await expectReachable(
+        loadDialog.getByRole("button", { name: /^(Load|Move) spool$/ }),
+        viewport,
+        "load spool confirm",
+      );
+      await expectWithinViewport(
+        loadDialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "load spool close",
+      );
+      await closeDialog(loadDialog);
+    });
+
+    test(`printer modals and mobile sidebar fit at ${size}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/dashboard/printers");
+      await expect(
+        page.getByRole("heading", { name: "Printers", level: 1 }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Details" }).first().click();
+      const printerDialog = page.getByRole("dialog");
+      await expect(printerDialog).toBeVisible();
+      await expectWithinViewport(printerDialog, viewport, "printer modal");
+      await expectWithinViewport(
+        printerDialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "printer modal close",
+      );
+      await closeDialog(printerDialog);
+
+      await page.getByRole("button", { name: "Settings" }).first().click();
+      const settingsDialog = page.getByRole("dialog");
+      await expect(settingsDialog).toBeVisible();
+      await expectWithinViewport(
+        settingsDialog,
+        viewport,
+        "printer settings modal",
+      );
+      await expectReachable(
+        settingsDialog.getByRole("button", { name: "Save" }),
+        viewport,
+        "printer settings save",
+      );
+      await expectWithinViewport(
+        settingsDialog.locator('[data-slot="dialog-close"]'),
+        viewport,
+        "printer settings close",
+      );
+      await closeDialog(settingsDialog);
+
+      await page.goto("/dashboard");
+      await expect(
+        page.getByRole("heading", { name: "Dashboard", level: 1 }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet).toBeVisible();
+      await expectWithinViewport(sheet, viewport, "mobile sidebar");
+      const spoolsLink = sheet.getByRole("link", { name: "Spools" });
+      await expectWithinViewport(spoolsLink, viewport, "mobile sidebar spools");
+      await spoolsLink.click();
+      await expect(sheet).toBeHidden();
+      await expect(page).toHaveURL(/\/dashboard\/spools\/?$/);
+      await expect(
+        page.getByRole("heading", { name: "Spools", level: 1 }),
+      ).toBeVisible();
+      await expectNoHorizontalOverflow(page);
     });
   }
-
-  test("keeps the filament dialog inside a phone screen", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/dashboard/filaments");
-    await page.getByRole("button", { name: "Add Filament" }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    const box = await dialog.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(844);
-  });
-
-  test("keeps the spool dialog inside a phone screen", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/dashboard/spools");
-    await page.getByRole("button", { name: "Add Spool" }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    const box = await dialog.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(844);
-  });
 });
 
 test.describe("auth screen", () => {

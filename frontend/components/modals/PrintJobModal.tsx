@@ -66,14 +66,14 @@ export default function PrintJobModal({
         ) : null}
 
         <DialogHeader>
-          <DialogTitle className="flex items-start justify-between gap-4 pr-10">
-            <span className="truncate">{print.title}</span>
+          <DialogTitle className="flex flex-wrap items-start justify-between gap-2 pr-10">
+            <span className="min-w-0 break-words">{print.title}</span>
             <Badge variant={getStatusVariant(print.status)}>
               {getStatusLabel(print.status)}
             </Badge>
           </DialogTitle>
           {print.device_id ? (
-            <DialogDescription className="font-mono text-xs">
+            <DialogDescription className="break-all font-mono text-xs">
               {print.device_id}
             </DialogDescription>
           ) : null}
@@ -131,13 +131,13 @@ export default function PrintJobModal({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {stats.map(({ icon: Icon, label, value }) => (
             <div key={label} className="rounded-lg border bg-muted/40 p-3">
               <div className="mb-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                 <Icon className="size-3" /> {label}
               </div>
-              <p className="truncate text-sm font-medium">{value}</p>
+              <p className="break-words text-sm font-medium">{value}</p>
             </div>
           ))}
         </div>

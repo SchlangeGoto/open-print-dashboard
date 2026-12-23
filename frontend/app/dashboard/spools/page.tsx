@@ -476,7 +476,7 @@ export default function SpoolsPage() {
               </Select>
             </Field>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="total-weight">Total Weight (g)</FieldLabel>
                 <Input
@@ -511,7 +511,7 @@ export default function SpoolsPage() {
               </Field>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="price">Price / kg (€)</FieldLabel>
                 <Input

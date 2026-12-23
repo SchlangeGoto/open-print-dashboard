@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 
 import { api, type Printer } from "@/lib/api";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
@@ -52,6 +53,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { LoadingCrossfade } from "@/components/ui/loading-crossfade";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/StatCard";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -292,13 +294,22 @@ interface UsageDatum {
   cost: number;
 }
 
-function UsageBarChart({ data, label }: { data: UsageDatum[]; label: string }) {
+function UsageBarChart({
+  data,
+  label,
+  resetKey,
+}: {
+  data: UsageDatum[];
+  label: string;
+  resetKey: string;
+}) {
+  const reducedMotion = useReducedMotion();
   const config = {
     value: { label, color: "var(--chart-1)" },
   } satisfies ChartConfig;
 
   return (
-    <ChartContainer config={config} className="w-full">
+    <ChartContainer config={config} className="h-[260px] w-full">
       <BarChart
         accessibilityLayer
         layout="vertical"
@@ -326,7 +337,16 @@ function UsageBarChart({ data, label }: { data: UsageDatum[]; label: string }) {
             />
           }
         />
-        <Bar dataKey="value" fill="var(--color-value)" radius={5}>
+        <Bar
+          key={resetKey}
+          dataKey="value"
+          fill="var(--color-value)"
+          radius={5}
+          isAnimationActive={!reducedMotion}
+          animationBegin={0}
+          animationDuration={350}
+          animationEasing="ease-out"
+        >
           {data.map((entry) => (
             <Cell key={entry.id} fill={entry.color} />
           ))}
@@ -337,6 +357,7 @@ function UsageBarChart({ data, label }: { data: UsageDatum[]; label: string }) {
 }
 
 export default function AnalyticsPage() {
+  const reducedMotion = useReducedMotion();
   const [prints, setPrints] = useState<any[]>([]);
   const [printers, setPrinters] = useState<Printer[]>([]);
   const [filaments, setFilaments] = useState<any[]>([]);
@@ -599,21 +620,32 @@ export default function AnalyticsPage() {
     0,
   );
 
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-7 w-32" />
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {[...Array(8)].map((_, i) => (
-            <Skeleton key={i} className="h-28 rounded-xl" />
-          ))}
-        </div>
-        <Skeleton className="h-[320px] rounded-xl" />
-      </div>
-    );
-  }
+  // Re-trigger bar baseline growth only when the range, printer filter or
+  // rendered values actually change; unchanged poll ticks keep the same keys
+  // and update in place. The activity Area stays mounted so Recharts
+  // interpolates points vertically across range and metric changes.
+  const materialSeriesKey = `${range}-${printerFilter}-${materialData
+    .map((entry) => `${entry.id}:${entry.value}`)
+    .join("|")}`;
+  const filamentSeriesKey = `${range}-${printerFilter}-${filamentData
+    .map((entry) => `${entry.id}:${entry.value}`)
+    .join("|")}`;
 
   return (
+    <LoadingCrossfade
+      loading={loading}
+      skeleton={
+        <div className="space-y-4">
+          <Skeleton className="h-7 w-32" />
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {[...Array(8)].map((_, i) => (
+              <Skeleton key={i} className="h-28 rounded-xl" />
+            ))}
+          </div>
+          <Skeleton className="h-[320px] rounded-xl" />
+        </div>
+      }
+    >
     <div className="space-y-6 pb-8">
       {loadError ? (
         <div
@@ -853,11 +885,16 @@ export default function AnalyticsPage() {
                   dataKey={metric}
                   name={METRIC_LABELS[metric]}
                   type="natural"
+                  baseValue={0}
                   stroke={`var(--color-${metric})`}
                   strokeWidth={2}
                   fill={`url(#activity-fill-${metric})`}
                   dot={false}
                   activeDot={{ r: 4 }}
+                  isAnimationActive={!reducedMotion}
+                  animationBegin={0}
+                  animationDuration={350}
+                  animationEasing="ease-out"
                 />
               </AreaChart>
             </ChartContainer>
@@ -882,7 +919,11 @@ export default function AnalyticsPage() {
                 No spool-linked print data in this range.
               </p>
             ) : (
-              <UsageBarChart data={materialData} label="Used" />
+              <UsageBarChart
+                data={materialData}
+                label="Used"
+                resetKey={materialSeriesKey}
+              />
             )}
           </CardContent>
         </Card>
@@ -902,12 +943,17 @@ export default function AnalyticsPage() {
                 No spool-linked print data in this range.
               </p>
             ) : (
-              <UsageBarChart data={filamentData} label="Used" />
+              <UsageBarChart
+                data={filamentData}
+                label="Used"
+                resetKey={filamentSeriesKey}
+              />
             )}
           </CardContent>
         </Card>
       </div>
 
     </div>
+    </LoadingCrossfade>
   );
 }

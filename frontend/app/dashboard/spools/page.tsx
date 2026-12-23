@@ -44,6 +44,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { LoadingButton } from "@/components/ui/loading-button";
 import { Progress } from "@/components/ui/progress";
+import { LoadingCrossfade } from "@/components/ui/loading-crossfade";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -221,20 +222,20 @@ export default function SpoolsPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-7 w-24" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {[...Array(6)].map((_, i) => (
-            <Skeleton key={i} className="h-56 rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   return (
+    <LoadingCrossfade
+      loading={loading}
+      skeleton={
+        <div className="space-y-4">
+          <Skeleton className="h-7 w-24" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {[...Array(6)].map((_, i) => (
+              <Skeleton key={i} className="h-56 rounded-xl" />
+            ))}
+          </div>
+        </div>
+      }
+    >
     <div className="space-y-6 pb-8">
       <div className="flex items-center justify-between">
         <div>
@@ -608,5 +609,6 @@ export default function SpoolsPage() {
         />
       ) : null}
     </div>
+    </LoadingCrossfade>
   );
 }

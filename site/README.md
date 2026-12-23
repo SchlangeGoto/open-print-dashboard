@@ -60,12 +60,14 @@ layer.
 
 ## Demo deployment
 
-The demo is the app frontend built with `NEXT_PUBLIC_DEMO_MODE=true`, no backend
-required. `Release Containers` publishes it as
+The demo is the app frontend built with `NEXT_PUBLIC_DEMO_MODE=true`.
+`Release Containers` publishes it as
 `ghcr.io/schlangegoto/open-print-dashboard/demo`; `compose.public.yml` serves
-it at `127.0.0.1:3000`.
+it at `127.0.0.1:3000` and proxies `/api/*` to a seeded demo backend so the
+native app can connect through the same hostname.
 
-The demo runs on seeded data and stores edits in the browser only.
+Web visitors get the in-browser demo with edits stored in the browser only;
+the mobile app uses the real `/api/v1` backend.
 
 ## Hosting
 

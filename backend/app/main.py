@@ -43,7 +43,10 @@ async def wait_for_db(max_attempts: int = 30, delay_seconds: float = 2.0) -> Non
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     await wait_for_db()
-    printer_service.configure_and_connect()
+    if settings.DEMO_MODE:
+        logger.info("Demo mode enabled: skipping printer connections")
+    else:
+        printer_service.configure_and_connect()
     yield
     printer_service.disconnect()
 

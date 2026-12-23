@@ -5,13 +5,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import SQLModel
 
 from app import crud
-from app.api.deps import SessionDep, get_current_active_superuser
+from app.api.deps import SessionDep, get_current_active_superuser, reject_in_demo_mode
 from app.core.bambu_exceptions import (
     CloudflareError,
     CodeExpiredError,
     CodeIncorrectError,
     CodeRequiredError,
 )
+from app.core.config import settings
+from app.core.demo_seed import demo_profile
 from app.core.store import get_cloud_token
 from app.models import Message
 from app.services.printer_service import printer_service
@@ -37,7 +39,7 @@ class BambuVerifyRequest(SQLModel):
 _pending_login = False
 
 
-@router.post("/login/start")
+@router.post("/login/start", dependencies=[Depends(reject_in_demo_mode)])
 def login_start(payload: BambuLoginRequest) -> Any:
     """
     Start a Bambu Lab cloud login. Some accounts require an email code before
@@ -68,7 +70,7 @@ def login_start(payload: BambuLoginRequest) -> Any:
             )
 
 
-@router.post("/login/verify")
+@router.post("/login/verify", dependencies=[Depends(reject_in_demo_mode)])
 def login_verify(payload: BambuVerifyRequest) -> Any:
     """
     Complete a Bambu Lab cloud login with the emailed verification code.
@@ -101,10 +103,16 @@ def get_profile() -> Any:
     """
     Return the Bambu Lab account profile. Also validates the stored token.
     """
+    if settings.DEMO_MODE:
+        return demo_profile()
     return printer_service.cloud_client.get_user_profile()
 
 
-@router.delete("/session", response_model=Message)
+@router.delete(
+    "/session",
+    response_model=Message,
+    dependencies=[Depends(reject_in_demo_mode)],
+)
 def delete_session(session: SessionDep) -> Any:
     """Sign out of Bambu Cloud and forget the stored account credentials."""
     global _pending_login

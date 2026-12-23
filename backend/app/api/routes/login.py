@@ -13,6 +13,8 @@ from app.api.deps import (
     CurrentUser,
     SessionDep,
     get_current_active_superuser,
+    is_demo_account,
+    reject_in_demo_mode,
 )
 from app.core import security
 from app.core.config import settings
@@ -163,6 +165,10 @@ def refresh_access_token(session: SessionDep, body: RefreshTokenRequest) -> Toke
     # Check revocation before expiry: a rotated token that has also expired is
     # still evidence of reuse and must trigger the same response.
     if stored.revoked_at is not None:
+        if is_demo_account(user):
+            # Demo visitors share one account; never let one visitor's stale
+            # token revoke every other active demo session.
+            raise _refresh_error("Refresh token already rotated")
         revoked_at = _as_utc(stored.revoked_at)
         grace = timedelta(seconds=settings.REFRESH_TOKEN_REUSE_GRACE_SECONDS)
         if now - revoked_at <= grace:
@@ -211,7 +217,10 @@ def test_token(current_user: CurrentUser) -> Any:
     return current_user
 
 
-@router.post("/password-recovery/{email}")
+@router.post(
+    "/password-recovery/{email}",
+    dependencies=[Depends(reject_in_demo_mode)],
+)
 def recover_password(email: str, session: SessionDep) -> Message:
     """
     Password Recovery.
@@ -252,6 +261,8 @@ def reset_password(session: SessionDep, body: NewPassword) -> Message:
         # Don't reveal that the user doesn't exist - use the same error as an
         # invalid token.
         raise HTTPException(status_code=400, detail="Invalid token")
+    if is_demo_account(user):
+        raise HTTPException(status_code=403, detail="Disabled in demo mode")
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     if user.password_reset_jti is None or user.password_reset_jti != payload["jti"]:
@@ -271,7 +282,10 @@ def reset_password(session: SessionDep, body: NewPassword) -> Message:
 
 @router.post(
     "/password-recovery-html-content/{email}",
-    dependencies=[Depends(get_current_active_superuser)],
+    dependencies=[
+        Depends(get_current_active_superuser),
+        Depends(reject_in_demo_mode),
+    ],
     response_class=HTMLResponse,
 )
 def recover_password_html_content(email: str, session: SessionDep) -> Any:

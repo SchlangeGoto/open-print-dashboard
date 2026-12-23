@@ -7,6 +7,7 @@ from sqlmodel import Session
 from app import crud
 from app.core.config import settings
 from app.core.db import engine
+from app.core.demo_seed import demo_printer_status, demo_printer_statuses
 from app.core.store import get_cloud_token, save_cloud_credentials, save_cloud_token
 from app.models import Printer
 from app.services.bambu_client import BambuClient
@@ -100,6 +101,8 @@ class PrinterService:
         return ok
 
     def _connect(self, printer: Printer) -> None:
+        if settings.DEMO_MODE:
+            return
         serial = printer.serial
         with self._lock:
             if serial in self.clients:
@@ -173,6 +176,10 @@ class PrinterService:
 
     def configure_and_connect(self) -> None:
         """Load all configured printers and start one MQTT client per printer."""
+        if settings.DEMO_MODE:
+            # The public demo reports synthetic status and never opens a real
+            # Bambu Cloud MQTT connection.
+            return
         with Session(engine) as session:
             printers = crud.get_printers(session=session)
 
@@ -210,10 +217,14 @@ class PrinterService:
         timer.start()
 
     def reload(self) -> None:
+        if settings.DEMO_MODE:
+            return
         self.disconnect()
         self.configure_and_connect()
 
     def reload_printer(self, serial: str) -> None:
+        if settings.DEMO_MODE:
+            return
         with self._lock:
             self._connect_epochs[serial] = self._connect_epochs.get(serial, 0) + 1
             client = self.clients.pop(serial, None)
@@ -226,16 +237,22 @@ class PrinterService:
             self._connect(printer)
 
     def get_client(self, serial: str) -> BambuClient | None:
+        if settings.DEMO_MODE:
+            return None
         with self._lock:
             return self.clients.get(serial)
 
     def get_status(self, serial: str) -> dict:
+        if settings.DEMO_MODE:
+            return demo_printer_status(serial)
         client = self.get_client(serial)
         if client is None:
             return {"connected": False, "status": "no_data"}
         return client.get_status()
 
     def get_statuses(self) -> dict[str, dict]:
+        if settings.DEMO_MODE:
+            return demo_printer_statuses()
         with self._lock:
             clients = list(self.clients.items())
         return {serial: client.get_status() for serial, client in clients}

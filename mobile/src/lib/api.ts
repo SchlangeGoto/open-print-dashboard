@@ -41,6 +41,14 @@ interface ApiClientOptions {
   onTenantInvalid: () => void;
 }
 
+export interface SetupStatus {
+  user_created: boolean;
+  setup_complete: boolean;
+  demo_mode?: boolean;
+  demo_email?: string | null;
+  demo_password?: string | null;
+}
+
 const REQUEST_TIMEOUT_MS = 20_000;
 export const PRINT_HISTORY_CAP = 2_000;
 
@@ -413,6 +421,10 @@ export class ApiClient {
 
   getMe(): Promise<UserPublic> {
     return this.request<UserPublic>("/users/me");
+  }
+
+  getSetupStatus(): Promise<SetupStatus> {
+    return this.request<SetupStatus>("/setup/status");
   }
 
   async getMeTenants(): Promise<TenantMembership[]> {

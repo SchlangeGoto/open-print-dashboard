@@ -288,6 +288,9 @@ export interface UpdateStatus {
 export interface SetupStatus {
   user_created: boolean;
   setup_complete: boolean;
+  demo_mode?: boolean;
+  demo_email?: string | null;
+  demo_password?: string | null;
 }
 
 export interface SetupProgress extends SetupStatus {

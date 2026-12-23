@@ -3,7 +3,8 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from app import crud
-from app.api.deps import SessionDep, get_current_user
+from app.api.deps import SessionDep, get_current_user, reject_in_demo_mode
+from app.core.config import settings
 from app.models import AppSetting, Message, SetupProgress, SetupStatus
 
 router = APIRouter(prefix="/setup", tags=["setup"])
@@ -18,6 +19,14 @@ def get_setup_status(session: SessionDep) -> Any:
     the login/setup redirect needs. Whether a Bambu account is linked or
     printers are configured stays behind ``/setup/progress``.
     """
+    if settings.DEMO_MODE:
+        return SetupStatus(
+            user_created=True,
+            setup_complete=True,
+            demo_mode=True,
+            demo_email=str(settings.DEMO_USER_EMAIL),
+            demo_password=settings.DEMO_USER_PASSWORD,
+        )
     user_created = crud.count_users(session=session) > 0
     bambu_logged_in = crud.get_cloud_token(session=session) is not None
     printer_configured = crud.count_printers(session=session) > 0
@@ -36,6 +45,16 @@ def get_setup_status(session: SessionDep) -> Any:
 )
 def get_setup_progress(session: SessionDep) -> Any:
     """Return the detailed setup step state for the signed-in admin."""
+    if settings.DEMO_MODE:
+        return SetupProgress(
+            user_created=True,
+            bambu_logged_in=True,
+            printer_configured=True,
+            setup_complete=True,
+            demo_mode=True,
+            demo_email=str(settings.DEMO_USER_EMAIL),
+            demo_password=settings.DEMO_USER_PASSWORD,
+        )
     user_created = crud.count_users(session=session) > 0
     bambu_logged_in = crud.get_cloud_token(session=session) is not None
     printer_configured = crud.count_printers(session=session) > 0
@@ -52,7 +71,7 @@ def get_setup_progress(session: SessionDep) -> Any:
 @router.post(
     "/skip",
     response_model=Message,
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_user), Depends(reject_in_demo_mode)],
 )
 def skip_setup(session: SessionDep) -> Any:
     """Let a signed-in admin finish setup without binding a printer."""

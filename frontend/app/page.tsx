@@ -26,6 +26,10 @@ export default function Home() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [demoCredentials, setDemoCredentials] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
 
   useEffect(() => {
     if (isLoading) return;
@@ -35,16 +39,40 @@ export default function Home() {
       return;
     }
 
+    let cancelled = false;
     api
       .getSetupStatus()
       .then((data) => {
+        if (cancelled) return;
         if (!data.user_created && !isDemoActive()) {
           setNeedsSetup(true);
           router.push("/setup");
         }
+        if (
+          !isDemoActive() &&
+          data.demo_mode &&
+          data.demo_email &&
+          data.demo_password
+        ) {
+          setDemoCredentials({
+            email: data.demo_email,
+            password: data.demo_password,
+          });
+        } else {
+          setDemoCredentials(null);
+        }
         setChecking(false);
       })
-      .catch(() => setChecking(false));
+      .catch(() => {
+        if (!cancelled) {
+          setDemoCredentials(null);
+          setChecking(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isLoading, username, router]);
 
   async function handleLogin(e: React.FormEvent) {
@@ -123,6 +151,40 @@ export default function Home() {
           Sign in
         </LoadingButton>
       </form>
+
+      {demoCredentials ? (
+        <div className="mt-6 space-y-3 rounded-lg border bg-muted/40 p-4">
+          <div className="flex items-start gap-2">
+            <FlaskConical className="mt-0.5 size-4 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-sm font-medium">Demo server credentials</p>
+              <p className="text-xs text-muted-foreground">
+                This server runs with synthetic demo data. Sign in with:
+              </p>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                <dt className="text-muted-foreground">Email</dt>
+                <dd className="truncate font-mono">{demoCredentials.email}</dd>
+                <dt className="text-muted-foreground">Password</dt>
+                <dd className="truncate font-mono">
+                  {demoCredentials.password}
+                </dd>
+              </dl>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={() => {
+              setEmail(demoCredentials.email);
+              setPassword(demoCredentials.password);
+            }}
+          >
+            Fill demo credentials
+          </Button>
+        </div>
+      ) : null}
 
       {demoAvailable ? (
         <div className="mt-6 space-y-3">

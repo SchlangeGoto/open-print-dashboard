@@ -14,6 +14,21 @@ from app.core.config import settings
 from app.core.db import engine
 from app.models import TokenPayload, User
 
+
+def reject_in_demo_mode() -> None:
+    """Block destructive or outbound actions on the shared public demo."""
+    if settings.DEMO_MODE:
+        raise HTTPException(status_code=403, detail="Disabled in demo mode")
+
+
+def is_demo_account(user: User) -> bool:
+    """Whether ``user`` is the shared demo account in demo mode."""
+    return bool(
+        settings.DEMO_MODE
+        and user.email.lower() == str(settings.DEMO_USER_EMAIL).lower()
+    )
+
+
 reusable_oauth2 = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/login/access-token"
 )

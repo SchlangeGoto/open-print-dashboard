@@ -9,7 +9,16 @@ def test_public_status_does_not_leak_bambu_or_printer_state(
     r = client.get(f"{settings.API_V1_STR}/setup/status")
 
     assert r.status_code == 200
-    assert set(r.json()) == {"user_created", "setup_complete"}
+    assert set(r.json()) == {
+        "user_created",
+        "setup_complete",
+        "demo_mode",
+        "demo_email",
+        "demo_password",
+    }
+    assert r.json()["demo_mode"] is False
+    assert r.json()["demo_email"] is None
+    assert r.json()["demo_password"] is None
 
 
 def test_progress_requires_auth(client: TestClient) -> None:
@@ -34,6 +43,9 @@ def test_progress_returns_the_step_state(
         "bambu_logged_in",
         "printer_configured",
         "setup_complete",
+        "demo_mode",
+        "demo_email",
+        "demo_password",
     }
 
 

@@ -12,6 +12,7 @@ on:
       - "frontend/next.config.ts"
       - "compose.yml"
       - "compose.prod.yml"
+      - "compose.public.yml"
       - "pyproject.toml"
       - "uv.lock"
       - "backend/pyproject.toml"

@@ -15,6 +15,7 @@ from app.models import (
     PrinterTraySpool,
     PrintJob,
     PrintJobFilamentUsage,
+    PrintJobSlotClaim,
     Spool,
 )
 
@@ -3008,6 +3009,14 @@ def test_unmapped_finish_charges_the_start_spool(db: Session, monkeypatch) -> No
     db.expire_all()
     assert db.get(Spool, start_spool.id).remaining_g == 900  # type: ignore[union-attr]
     assert db.get(Spool, current_spool.id).remaining_g == 1000  # type: ignore[union-attr]
+    usage_rows = db.exec(
+        select(PrintJobFilamentUsage).where(
+            PrintJobFilamentUsage.print_job_id == job.id
+        )
+    ).all()
+    assert len(usage_rows) == 1
+    assert usage_rows[0].filament_id == filament.id
+    assert usage_rows[0].weight_g == 100.0
 
 
 def test_persisted_unmapped_deduction_writes_filament_usage(db: Session) -> None:
@@ -3204,8 +3213,31 @@ def test_partial_mapping_is_not_charged_to_a_later_tray(
     db.expire_all()
     stored_job = db.get(PrintJob, job.id)
     assert stored_job is not None
-    assert stored_job.filament_deducted_at is None
-    assert db.get(Spool, roll_a.id).remaining_g == 1000  # type: ignore[union-attr]
+    assert stored_job.filament_deducted_at is not None
+    assert db.get(Spool, roll_a.id).remaining_g == 940  # type: ignore[union-attr]
+
+    claims = {
+        (claim.ams_id, claim.slot_id): claim
+        for claim in db.exec(
+            select(PrintJobSlotClaim).where(PrintJobSlotClaim.print_job_id == job.id)
+        ).all()
+    }
+    assert set(claims) == {(0, 0), (0, 1)}
+    assert claims[(0, 0)].status == "charged"
+    assert claims[(0, 0)].spool_id == roll_a.id
+    assert claims[(0, 0)].weight_g == 60
+    assert claims[(0, 1)].status == "gap"
+    assert claims[(0, 1)].spool_id is None
+    assert claims[(0, 1)].weight_g == 40
+
+    usage = db.exec(
+        select(PrintJobFilamentUsage).where(
+            PrintJobFilamentUsage.print_job_id == job.id
+        )
+    ).all()
+    assert len(usage) == 1
+    assert usage[0].filament_id == filament_a.id
+    assert usage[0].weight_g == 60
 
     # The missing slot becomes resolvable later. A deferred retry must not
     # use the newly loaded tray: that roll did not print.
@@ -3243,19 +3275,449 @@ def test_partial_mapping_is_not_charged_to_a_later_tray(
             ]
         }
     }
-    # The cloud task has caught up. The slot was never recorded, so the
-    # retry leaves the job for the abandonment window instead of charging
-    # the roll that was loaded later.
+    # The cloud task has caught up. The unrecorded slot was closed as a gap,
+    # so the retry must not charge the roll that was loaded later or charge
+    # the recorded roll a second time.
     client._deduct_persisted_job(
         "task-partial", {"id": "task-partial", "status": 2, "amsDetailMapping": []}
     )
 
     db.expire_all()
-    assert db.get(Spool, roll_a.id).remaining_g == 1000  # type: ignore[union-attr]
+    assert db.get(Spool, roll_a.id).remaining_g == 940  # type: ignore[union-attr]
     assert db.get(Spool, roll_b.id).remaining_g == 1000  # type: ignore[union-attr]
     stored_job = db.get(PrintJob, job.id)
     assert stored_job is not None
-    assert stored_job.filament_deducted_at is None
+    assert stored_job.filament_deducted_at is not None
+    assert (
+        len(
+            db.exec(
+                select(PrintJobSlotClaim).where(
+                    PrintJobSlotClaim.print_job_id == job.id
+                )
+            ).all()
+        )
+        == 2
+    )
+
+
+def test_deferred_retry_charges_recorded_slot_and_records_gap(
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    printer = _create_printer(db)
+    filament_a = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="Retry A",
+        color_hex="#121314",
+        bambu_info_idx="GFL99",
+    )
+    filament_b = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="Retry B",
+        color_hex="#141516",
+        bambu_info_idx="GFX99",
+    )
+    db.add(filament_a)
+    db.add(filament_b)
+    db.commit()
+    db.refresh(filament_a)
+    db.refresh(filament_b)
+    roll_a = _tagged_spool(db, printer, filament_a, "RETRY-A")
+
+    mapping = [
+        {"ams": 0, "slot": 0, "filamentId": "GFL99", "weight": 60},
+        {"ams": 0, "slot": 1, "filamentId": "GFX99", "weight": 40},
+    ]
+    job = PrintJob(
+        title="Deferred partial",
+        status=2,
+        device_id=printer.serial,
+        bambu_task_id="task-deferred-partial",
+        finished_at=datetime.now(UTC),
+        weight=100,
+        spool_id=roll_a.id,
+        filament_id=filament_a.id,
+        ams_detail_mapping=json.dumps(mapping),
+        deduction_spools=json.dumps({"0:0": str(roll_a.id)}),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    task = {
+        "id": "task-deferred-partial",
+        "status": 2,
+        "weight": 100,
+        "amsDetailMapping": mapping,
+    }
+    client = BambuClient()
+    client.serial = printer.serial
+    client._deduct_persisted_job("task-deferred-partial", task)
+
+    db.expire_all()
+    assert db.get(Spool, roll_a.id).remaining_g == 940  # type: ignore[union-attr]
+    stored = db.get(PrintJob, job.id)
+    assert stored is not None
+    assert stored.filament_deducted_at is not None
+    claims = {
+        (claim.ams_id, claim.slot_id): claim
+        for claim in db.exec(
+            select(PrintJobSlotClaim).where(PrintJobSlotClaim.print_job_id == job.id)
+        ).all()
+    }
+    assert set(claims) == {(0, 0), (0, 1)}
+    assert claims[(0, 0)].status == "charged"
+    assert claims[(0, 0)].spool_id == roll_a.id
+    assert claims[(0, 0)].weight_g == 60
+    assert claims[(0, 1)].status == "gap"
+    assert claims[(0, 1)].spool_id is None
+    assert claims[(0, 1)].weight_g == 40
+    usage = db.exec(
+        select(PrintJobFilamentUsage).where(
+            PrintJobFilamentUsage.print_job_id == job.id
+        )
+    ).all()
+    assert len(usage) == 1
+    assert usage[0].filament_id == filament_a.id
+    assert usage[0].weight_g == 60
+
+    # A roll loaded into the never-recorded slot later is never charged.
+    roll_b = _tagged_spool(db, printer, filament_b, "RETRY-B")
+    client._current_status = {
+        "ams": {
+            "ams": [
+                {
+                    "id": 0,
+                    "tray": [
+                        {"id": 0, "tag_uid": "RETRY-A"},
+                        {"id": 1, "tag_uid": "RETRY-B"},
+                    ],
+                }
+            ]
+        }
+    }
+    client._deduct_persisted_job("task-deferred-partial", task)
+
+    db.expire_all()
+    assert db.get(Spool, roll_a.id).remaining_g == 940  # type: ignore[union-attr]
+    assert db.get(Spool, roll_b.id).remaining_g == 1000  # type: ignore[union-attr]
+    assert (
+        len(
+            db.exec(
+                select(PrintJobSlotClaim).where(
+                    PrintJobSlotClaim.print_job_id == job.id
+                )
+            ).all()
+        )
+        == 2
+    )
+
+
+def test_repeated_retry_does_not_double_charge_a_claimed_slot(
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    printer = _create_printer(db)
+    filament = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="Repeat claim",
+        color_hex="#191a1b",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    roll = _tagged_spool(db, printer, filament, "REPEAT-A")
+
+    mapping = [{"ams": 0, "slot": 0, "filamentId": "GFL99", "weight": 60}]
+    job = PrintJob(
+        title="Repeated retry",
+        status=2,
+        device_id=printer.serial,
+        bambu_task_id="task-repeat-claim",
+        finished_at=datetime.now(UTC),
+        weight=60,
+        spool_id=roll.id,
+        filament_id=filament.id,
+        ams_detail_mapping=json.dumps(mapping),
+        deduction_spools=json.dumps({"0:0": str(roll.id)}),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    task = {
+        "id": "task-repeat-claim",
+        "status": 2,
+        "weight": 60,
+        "amsDetailMapping": mapping,
+    }
+    client = BambuClient()
+    client.serial = printer.serial
+    client._deduct_persisted_job("task-repeat-claim", task)
+
+    db.expire_all()
+    assert db.get(Spool, roll.id).remaining_g == 940  # type: ignore[union-attr]
+
+    # Even if the job marker were lost, the slot claim prevents a second
+    # deduction from the same roll.
+    stored = db.get(PrintJob, job.id)
+    assert stored is not None
+    stored.filament_deducted_at = None
+    db.add(stored)
+    db.commit()
+
+    client._deduct_persisted_job("task-repeat-claim", task)
+
+    db.expire_all()
+    assert db.get(Spool, roll.id).remaining_g == 940  # type: ignore[union-attr]
+    claims = db.exec(
+        select(PrintJobSlotClaim).where(PrintJobSlotClaim.print_job_id == job.id)
+    ).all()
+    assert len(claims) == 1
+    assert claims[0].status == "charged"
+    assert claims[0].spool_id == roll.id
+    assert claims[0].weight_g == 60
+    usage = db.exec(
+        select(PrintJobFilamentUsage).where(
+            PrintJobFilamentUsage.print_job_id == job.id
+        )
+    ).all()
+    assert len(usage) == 1
+    assert usage[0].weight_g == 60
+    stored = db.get(PrintJob, job.id)
+    assert stored is not None
+    assert stored.filament_deducted_at is not None
+
+
+def test_concurrent_persisted_deductions_charge_once(db: Session) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.services.bambu_client import BambuClient
+
+    printer = _create_printer(db)
+    filament = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="Concurrent claim",
+        color_hex="#1b1c1d",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    roll = _tagged_spool(db, printer, filament, "RACE-A")
+
+    mapping = [{"ams": 0, "slot": 0, "filamentId": "GFL99", "weight": 60}]
+    job = PrintJob(
+        title="Concurrent retry",
+        status=2,
+        device_id=printer.serial,
+        bambu_task_id="task-concurrent-claim",
+        finished_at=datetime.now(UTC),
+        weight=60,
+        spool_id=roll.id,
+        filament_id=filament.id,
+        ams_detail_mapping=json.dumps(mapping),
+        deduction_spools=json.dumps({"0:0": str(roll.id)}),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    task = {
+        "id": "task-concurrent-claim",
+        "status": 2,
+        "weight": 60,
+        "amsDetailMapping": mapping,
+    }
+    client = BambuClient()
+    client.serial = printer.serial
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(
+            pool.map(
+                lambda _: client._deduct_persisted_job("task-concurrent-claim", task),
+                range(2),
+            )
+        )
+
+    db.expire_all()
+    assert db.get(Spool, roll.id).remaining_g == 940  # type: ignore[union-attr]
+    claims = db.exec(
+        select(PrintJobSlotClaim).where(PrintJobSlotClaim.print_job_id == job.id)
+    ).all()
+    assert len(claims) == 1
+    assert claims[0].status == "charged"
+    assert claims[0].weight_g == 60
+    usage = db.exec(
+        select(PrintJobFilamentUsage).where(
+            PrintJobFilamentUsage.print_job_id == job.id
+        )
+    ).all()
+    assert len(usage) == 1
+    assert usage[0].weight_g == 60
+
+
+def test_live_finish_with_deleted_roll_charges_survivor_and_gap(
+    db: Session, monkeypatch
+) -> None:
+    from app.services.bambu_client import BambuClient
+    from app.services.printer_service import printer_service
+
+    printer = _create_printer(db)
+    filament = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="Live deleted",
+        color_hex="#1c1d1e",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    surviving = _tagged_spool(db, printer, filament, "LIVE-SURVIVOR")
+    deleted = _tagged_spool(db, printer, filament, "LIVE-DELETED")
+    replacement = _tagged_spool(db, printer, filament, "LIVE-REPLACEMENT")
+
+    mapping = [
+        {"ams": 0, "slot": 0, "filamentId": "GFL99", "weight": 100},
+        {"ams": 0, "slot": 1, "filamentId": "GFL99", "weight": 50},
+    ]
+    job = PrintJob(
+        title="Live deleted",
+        status=4,
+        device_id=printer.serial,
+        bambu_task_id="task-live-deleted",
+        ams_detail_mapping=json.dumps(mapping),
+        deduction_spools=json.dumps({"0:0": str(surviving.id), "0:1": str(deleted.id)}),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    db.delete(deleted)
+    db.commit()
+
+    task = {
+        "id": "task-live-deleted",
+        "title": "Live deleted",
+        "status": 2,
+        "weight": 150,
+        "amsDetailMapping": mapping,
+    }
+    monkeypatch.setattr(printer_service.cloud_client, "get_task", lambda _: task)
+
+    client = BambuClient()
+    client.serial = printer.serial
+    client._current_status = {
+        "ams": {
+            "ams": [
+                {
+                    "id": 0,
+                    "tray": [
+                        {"id": 0, "tag_uid": "LIVE-SURVIVOR"},
+                        {"id": 1, "tag_uid": "LIVE-REPLACEMENT"},
+                    ],
+                }
+            ]
+        }
+    }
+    client._save_print_job("task-live-deleted", "FINISH")
+
+    db.expire_all()
+    assert db.get(Spool, surviving.id).remaining_g == 900  # type: ignore[union-attr]
+    assert db.get(Spool, replacement.id).remaining_g == 1000  # type: ignore[union-attr]
+    stored = db.get(PrintJob, job.id)
+    assert stored is not None
+    assert stored.filament_deducted_at is not None
+    claims = {
+        (claim.ams_id, claim.slot_id): claim
+        for claim in db.exec(
+            select(PrintJobSlotClaim).where(PrintJobSlotClaim.print_job_id == job.id)
+        ).all()
+    }
+    assert set(claims) == {(0, 0), (0, 1)}
+    assert claims[(0, 0)].status == "charged"
+    assert claims[(0, 0)].spool_id == surviving.id
+    assert claims[(0, 0)].weight_g == 100
+    assert claims[(0, 1)].status == "gap"
+    assert claims[(0, 1)].spool_id is None
+    assert claims[(0, 1)].weight_g == 50
+    usage = db.exec(
+        select(PrintJobFilamentUsage).where(
+            PrintJobFilamentUsage.print_job_id == job.id
+        )
+    ).all()
+    assert len(usage) == 1
+    assert usage[0].filament_id == filament.id
+    assert usage[0].weight_g == 100
+
+
+def test_running_task_with_unrecorded_slot_defers_without_gap_claims(
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    printer = _create_printer(db)
+    filament = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="Running partial",
+        color_hex="#1d1e1f",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    roll = _tagged_spool(db, printer, filament, "RUNNING-A")
+
+    mapping = [
+        {"ams": 0, "slot": 0, "filamentId": "GFL99", "weight": 60},
+        {"ams": 0, "slot": 1, "filamentId": "GFL99", "weight": 40},
+    ]
+    job = PrintJob(
+        title="Running partial",
+        status=2,
+        device_id=printer.serial,
+        bambu_task_id="task-running-gap",
+        finished_at=datetime.now(UTC),
+        weight=100,
+        spool_id=roll.id,
+        filament_id=filament.id,
+        ams_detail_mapping=json.dumps(mapping),
+        deduction_spools=json.dumps({"0:0": str(roll.id)}),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    client = BambuClient()
+    client.serial = printer.serial
+    client._deduct_persisted_job(
+        "task-running-gap",
+        {
+            "id": "task-running-gap",
+            "status": 4,
+            "weight": 100,
+            "amsDetailMapping": mapping,
+        },
+    )
+
+    db.expire_all()
+    assert db.get(Spool, roll.id).remaining_g == 1000  # type: ignore[union-attr]
+    stored = db.get(PrintJob, job.id)
+    assert stored is not None
+    assert stored.filament_deducted_at is None
+    assert (
+        db.exec(
+            select(PrintJobSlotClaim).where(PrintJobSlotClaim.print_job_id == job.id)
+        ).all()
+        == []
+    )
 
 
 def test_finish_uses_the_ams_synced_remaining_weight(db: Session, monkeypatch) -> None:

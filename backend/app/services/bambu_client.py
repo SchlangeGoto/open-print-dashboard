@@ -20,6 +20,7 @@ from app.models import (
     PrinterTraySpool,
     PrintJob,
     PrintJobFilamentUsage,
+    PrintJobSlotClaim,
     Spool,
 )
 from app.services.bambu_catalog import BAMBU_COLOR_NAMES, catalog_series_for
@@ -732,10 +733,11 @@ class BambuClient:
                 ).first()
                 if not job or job.status == 4 or job.filament_deducted_at is not None:
                     return
-                if job.finish_state in (
-                    "LEGACY",
-                    "ABANDONED",
-                ) and not self._has_reliable_identity(job):
+                if job.finish_state == "ABANDONED":
+                    return
+                if job.finish_state == "LEGACY" and not self._has_reliable_identity(
+                    job
+                ):
                     # No roll identity was recorded for this finish. The
                     # trays loaded now may be different rolls, so never
                     # resolve the historical slots against them.
@@ -802,16 +804,11 @@ class BambuClient:
                             resolved[key] = spool
                     missing = weighted - set(resolved) - deleted
                     if missing:
-                        # A slot that was never recorded cannot be resolved
-                        # safely after the fact: the tray may hold a roll
-                        # loaded days later. Leave it unclaimed and let the
-                        # abandonment window close the job.
                         logger.warning(
                             "AMS slot(s) for task %s were never recorded; "
-                            "leaving the delayed deduction unclaimed",
+                            "recording gaps instead of charging a later tray",
                             task_id,
                         )
-                        return
                     if any(
                         resolved[key].remaining_unknown
                         for key in weighted
@@ -823,10 +820,47 @@ class BambuClient:
                             task_id,
                         )
                         return
+                    if not self._has_chargeable_slot(
+                        session, job, mapping, resolved, weight
+                    ):
+                        logger.warning(
+                            "Task %s has no chargeable recorded roll; leaving "
+                            "the deduction unclaimed",
+                            task_id,
+                        )
+                        return
+                    if (task or {}).get("status") == 4 and missing:
+                        logger.warning(
+                            "Task %s is still running with unrecorded slot(s); "
+                            "leaving them unclaimed for a later pass",
+                            task_id,
+                        )
+                        return
+                    result = self._claim_and_deduct_mapped_slots(
+                        session, job, mapping, resolved
+                    )
+                    if result is None:
+                        logger.warning(
+                            "AMS slot(s) for task %s have unknown weight; "
+                            "leaving the delayed deduction unclaimed",
+                            task_id,
+                        )
+                        return
+                    slots_ok, charged_keys = result
+                    if not slots_ok:
+                        logger.warning(
+                            "Task %s has no chargeable slot; leaving the "
+                            "deduction unclaimed",
+                            task_id,
+                        )
+                        return
+                    charged_resolved = {
+                        key: resolved[key] for key in charged_keys if key in resolved
+                    }
                     usage = self._build_filament_usage(
                         session,
                         {"amsDetailMapping": mapping, "weight": weight},
-                        resolved,
+                        charged_resolved,
                         job.filament_id,
                         weight,
                     )
@@ -836,28 +870,20 @@ class BambuClient:
                         total_cost = sum(item["cost"] or 0 for item in usage.values())
                         if total_cost:
                             job.estimated_cost = round(total_cost, 2)
-                    if not self._has_chargeable_slot(
-                        session, job, mapping, resolved, weight
-                    ):
-                        logger.warning(
-                            "Task %s has no chargeable weight; leaving the "
-                            "deduction unclaimed",
-                            task_id,
-                        )
-                        return
                     if self._claim_filament_deduction(session, job.id):
                         if usage:
                             self._persist_filament_usage(session, job, usage)
-                        self._deduct_filament_from_spools(
-                            session,
-                            {"weight": weight, "amsDetailMapping": mapping},
-                            resolved,
-                        )
                         job.finish_state = None
                         session.commit()
                         logger.info(
                             "Deducted the persisted payload for task %s", task_id
                         )
+                    else:
+                        logger.info(
+                            "Skipped deduction for task %s: already claimed",
+                            task_id,
+                        )
+                        session.rollback()
                     return
 
                 # No mapping: use the spool recorded at start, never the
@@ -1739,6 +1765,15 @@ class BambuClient:
             return None
         return round((grams / 1000) * (sum(prices) / len(prices)), 2)
 
+    @staticmethod
+    def _positive_slot_weight(slot: dict) -> float:
+        """Parse a positive gram weight from a mapping slot, else 0.0."""
+        try:
+            grams = float(slot.get("weight") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        return grams if grams > 0 else 0.0
+
     def _has_chargeable_slot(
         self,
         session: Session,
@@ -1750,16 +1785,20 @@ class BambuClient:
         """True when at least one gram can actually be subtracted."""
         if mapping:
             for index, slot in enumerate(mapping):
-                used = slot.get("weight") or 0
+                used = self._positive_slot_weight(slot)
                 key = self._mapping_slot_key(slot)
                 if key is None:
                     key = (-1 - index, 0)
                 spool = resolved.get(key)
-                if used and spool and not spool.remaining_unknown:
+                if used > 0 and spool and not spool.remaining_unknown:
                     return True
             return False
         spool = session.get(Spool, job.spool_id) if job.spool_id else None
-        return bool(spool and not spool.remaining_unknown and weight)
+        try:
+            weight_g = float(weight or 0)
+        except (TypeError, ValueError):
+            weight_g = 0.0
+        return bool(spool and not spool.remaining_unknown and weight_g > 0)
 
     def _build_filament_usage(
         self,
@@ -1774,18 +1813,23 @@ class BambuClient:
         weights: dict[uuid.UUID, float] = {}
         if mapping:
             for index, slot in enumerate(mapping):
-                used_g = slot.get("weight") or 0
-                if not used_g:
+                used_g = self._positive_slot_weight(slot)
+                if used_g <= 0:
                     continue
                 key = self._mapping_slot_key(slot)
                 resolved_key = key if key is not None else (-1 - index, 0)
                 spool = resolved_by_slot.get(resolved_key)
                 if spool and spool.filament_id:
-                    weights[spool.filament_id] = weights.get(
-                        spool.filament_id, 0.0
-                    ) + float(used_g)
+                    weights[spool.filament_id] = (
+                        weights.get(spool.filament_id, 0.0) + used_g
+                    )
         elif fallback_filament_id and fallback_weight:
-            weights[fallback_filament_id] = float(fallback_weight)
+            try:
+                fallback_g = float(fallback_weight)
+            except (TypeError, ValueError):
+                fallback_g = 0.0
+            if fallback_g > 0:
+                weights[fallback_filament_id] = fallback_g
 
         usage: dict[str, dict[str, float | None]] = {}
         for filament_id, grams in weights.items():
@@ -1946,6 +1990,7 @@ class BambuClient:
                         select(PrintJob)
                         .where(PrintJob.device_id == self.serial)
                         .where(PrintJob.bambu_task_id == cloud_task_id)
+                        .with_for_update()
                     ).one()
 
                 job.title = task.get("title") or job.title or "Unknown"
@@ -2029,7 +2074,21 @@ class BambuClient:
                 session.add(job)
 
                 resolved_spools: dict[tuple[int, int], Spool] = {}
-                can_deduct = not timed_out and not identity_unknown
+                deleted: set[tuple[int, int]] = set()
+                missing: set[tuple[int, int]] = set()
+                weighted: set[tuple[int, int]] = set()
+                unknown = False
+                can_deduct = (
+                    not timed_out
+                    and not identity_unknown
+                    and not deducted
+                    and preserved_finish_state != "ABANDONED"
+                )
+                if preserved_finish_state == "ABANDONED":
+                    logger.warning(
+                        "Not deducting task %s: its deduction was abandoned",
+                        cloud_task_id,
+                    )
                 if not mapping and job.spool_id is None:
                     # Nothing was recorded at start, so there is no roll to
                     # charge. Leave the job unclaimed instead of marking a
@@ -2062,6 +2121,10 @@ class BambuClient:
                             "never recorded",
                             cloud_task_id,
                         )
+                    elif preserved_finish_state == "ABANDONED":
+                        weighted = self._weighted_slot_keys(mapping or [])
+                        missing = weighted - set(resolved_spools) - deleted
+                        can_deduct = False
                     else:
                         if not resolved_spools and not has_persisted:
                             ams = self._current_status.get("ams")
@@ -2119,45 +2182,26 @@ class BambuClient:
                                 )
 
                         weighted = self._weighted_slot_keys(mapping or [])
-                        unresolved = not weighted <= (set(resolved_spools) | deleted)
+                        missing = weighted - set(resolved_spools) - deleted
+                        if missing and can_deduct:
+                            logger.warning(
+                                "AMS slot(s) for task %s were never recorded; "
+                                "recording gaps instead of charging a later "
+                                "tray",
+                                cloud_task_id,
+                            )
                         unknown = any(
                             resolved_spools[key].remaining_unknown
                             for key in weighted
                             if key in resolved_spools
                         )
-                        if unresolved or unknown:
+                        if unknown:
                             can_deduct = False
                             logger.warning(
-                                "AMS slot(s) for task %s are unresolved or "
-                                "have unknown weight; leaving the deduction "
-                                "for a retry",
+                                "AMS slot(s) for task %s have unknown weight; "
+                                "leaving the deduction for a retry",
                                 cloud_task_id,
                             )
-
-                usage: dict[str, dict[str, float | None]] = {}
-                if mapping:
-                    if self._weighted_slot_keys(mapping or []) <= set(resolved_spools):
-                        usage = self._build_filament_usage(
-                            session,
-                            task,
-                            resolved_spools,
-                            job.filament_id,
-                            task.get("weight") or job.weight,
-                        )
-                else:
-                    usage = self._build_filament_usage(
-                        session,
-                        task,
-                        {},
-                        job.filament_id,
-                        task.get("weight") or job.weight,
-                    )
-                if usage:
-                    primary = max(usage, key=lambda key: usage[key]["weight"] or 0)
-                    job.filament_id = uuid.UUID(primary)
-                    total_cost = sum(item["cost"] or 0 for item in usage.values())
-                    if total_cost:
-                        job.estimated_cost = round(total_cost, 2)
 
                 if can_deduct and not self._has_chargeable_slot(
                     session,
@@ -2172,11 +2216,104 @@ class BambuClient:
                         "deduction unclaimed",
                         cloud_task_id,
                     )
+
+                usage: dict[str, dict[str, float | None]] = {}
+                if not mapping:
+                    usage = self._build_filament_usage(
+                        session,
+                        task,
+                        {},
+                        job.filament_id,
+                        task.get("weight") or job.weight,
+                    )
+                    if usage:
+                        primary = max(usage, key=lambda key: usage[key]["weight"] or 0)
+                        job.filament_id = uuid.UUID(primary)
+                        total_cost = sum(item["cost"] or 0 for item in usage.values())
+                        if total_cost:
+                            job.estimated_cost = round(total_cost, 2)
+                elif not can_deduct:
+                    if not unknown and weighted and weighted <= set(resolved_spools):
+                        usage = self._build_filament_usage(
+                            session,
+                            task,
+                            resolved_spools,
+                            job.filament_id,
+                            task.get("weight") or job.weight,
+                        )
+                    if usage:
+                        primary = max(usage, key=lambda key: usage[key]["weight"] or 0)
+                        job.filament_id = uuid.UUID(primary)
+                        total_cost = sum(item["cost"] or 0 for item in usage.values())
+                        if total_cost:
+                            job.estimated_cost = round(total_cost, 2)
+
                 if not can_deduct:
                     logger.warning(
                         "Left the filament deduction for task %s unclaimed",
                         cloud_task_id,
                     )
+                elif mapping:
+                    result = self._claim_and_deduct_mapped_slots(
+                        session, job, mapping, resolved_spools
+                    )
+                    if result is None:
+                        can_deduct = False
+                        logger.warning(
+                            "AMS slot(s) for task %s have unknown weight; "
+                            "leaving the deduction for a retry",
+                            cloud_task_id,
+                        )
+                    else:
+                        slots_ok, charged_keys = result
+                        if not slots_ok:
+                            can_deduct = False
+                            logger.warning(
+                                "Task %s has no chargeable slot; leaving the "
+                                "deduction unclaimed",
+                                cloud_task_id,
+                            )
+                        else:
+                            charged_resolved = {
+                                key: resolved_spools[key]
+                                for key in charged_keys
+                                if key in resolved_spools
+                            }
+                            usage = self._build_filament_usage(
+                                session,
+                                task,
+                                charged_resolved,
+                                job.filament_id,
+                                task.get("weight") or job.weight,
+                            )
+                            if usage:
+                                primary = max(
+                                    usage,
+                                    key=lambda key: usage[key]["weight"] or 0,
+                                )
+                                job.filament_id = uuid.UUID(primary)
+                                total_cost = sum(
+                                    item["cost"] or 0 for item in usage.values()
+                                )
+                                if total_cost:
+                                    job.estimated_cost = round(total_cost, 2)
+                            if self._claim_filament_deduction(session, job.id):
+                                # Only claim attribution when stock moves.
+                                if usage:
+                                    self._persist_filament_usage(session, job, usage)
+                                deducted = True
+                            else:
+                                logger.info(
+                                    "Skipped deduction for task %s: already claimed",
+                                    cloud_task_id,
+                                )
+                                session.rollback()
+                                return
+                    if not can_deduct:
+                        logger.warning(
+                            "Left the filament deduction for task %s unclaimed",
+                            cloud_task_id,
+                        )
                 elif self._claim_filament_deduction(session, job.id):
                     # Only claim attribution when stock actually moves.
                     if usage:
@@ -2194,7 +2331,9 @@ class BambuClient:
                         cloud_task_id,
                     )
 
-                if not deducted and preserved_finish_state:
+                if preserved_finish_state == "ABANDONED" or (
+                    not deducted and preserved_finish_state
+                ):
                     job.finish_state = preserved_finish_state
 
                 self._stale_job_counts.pop(cloud_task_id, None)
@@ -2230,6 +2369,128 @@ class BambuClient:
             .values(filament_deducted_at=datetime.now(UTC))
         )
         return result.rowcount == 1
+
+    def _claim_and_deduct_mapped_slots(
+        self,
+        session: Session,
+        job: PrintJob,
+        mapping: list[dict],
+        resolved: dict[tuple[int, int], Spool],
+    ) -> tuple[bool, set[tuple[int, int]]] | None:
+        """Claim each mapped slot once and deduct only its recorded roll.
+
+        Returns ``None`` when a resolved roll still has unknown weight and the
+        whole deduction must be deferred. Otherwise returns ``(ok, charged)``
+        where ``ok`` is true once every weighted slot has a claim row and at
+        least one slot is charged.
+        """
+        slot_weights: dict[tuple[int, int], float] = {}
+        for index, slot in enumerate(mapping):
+            grams = self._positive_slot_weight(slot)
+            if grams <= 0:
+                continue
+            key = self._mapping_slot_key(slot)
+            resolved_key = key if key is not None else (-1 - index, 0)
+            slot_weights[resolved_key] = slot_weights.get(resolved_key, 0.0) + grams
+        if not slot_weights:
+            return False, set()
+
+        existing = {
+            (claim.ams_id, claim.slot_id): claim
+            for claim in session.exec(
+                select(PrintJobSlotClaim).where(
+                    PrintJobSlotClaim.print_job_id == job.id
+                )
+            ).all()
+        }
+        weighted = set(slot_weights)
+
+        locked_spools: dict[tuple[int, int], Spool] = {}
+        existing_charged = {
+            key
+            for key in weighted
+            if key in existing and existing[key].status == "charged"
+        }
+        candidate_keys = [
+            key for key in slot_weights if key in resolved and key not in existing
+        ]
+        spool_ids = sorted({resolved[key].id for key in candidate_keys})
+        locked_by_id: dict[uuid.UUID, Spool] = {}
+        if spool_ids:
+            for locked in session.exec(
+                select(Spool)
+                .where(col(Spool.id).in_(spool_ids))
+                .order_by(col(Spool.id).asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all():
+                locked_by_id[locked.id] = locked
+        for key in candidate_keys:
+            locked = locked_by_id.get(resolved[key].id)
+            if locked is None:
+                continue
+            if locked.remaining_unknown:
+                return None
+            locked_spools[key] = locked
+
+        if not locked_spools and not existing_charged:
+            return False, set()
+
+        now = datetime.now(UTC)
+        savepoint = session.begin_nested()
+        for key, grams in slot_weights.items():
+            if key in existing:
+                continue
+            if key in locked_spools:
+                locked = locked_spools[key]
+                claim_id = session.execute(
+                    pg_insert(PrintJobSlotClaim)
+                    .values(
+                        id=uuid.uuid4(),
+                        print_job_id=job.id,
+                        ams_id=key[0],
+                        slot_id=key[1],
+                        spool_id=locked.id,
+                        weight_g=grams,
+                        status="charged",
+                        claimed_at=now,
+                    )
+                    .on_conflict_do_nothing(constraint="uq_printjob_slot_claim")
+                    .returning(PrintJobSlotClaim.id)
+                ).scalar_one_or_none()
+                if claim_id is not None:
+                    self._subtract_spool_weight(session, locked, grams)
+            else:
+                session.execute(
+                    pg_insert(PrintJobSlotClaim)
+                    .values(
+                        id=uuid.uuid4(),
+                        print_job_id=job.id,
+                        ams_id=key[0],
+                        slot_id=key[1],
+                        spool_id=None,
+                        weight_g=grams,
+                        status="gap",
+                        claimed_at=now,
+                    )
+                    .on_conflict_do_nothing(constraint="uq_printjob_slot_claim")
+                )
+
+        claims = session.exec(
+            select(PrintJobSlotClaim).where(PrintJobSlotClaim.print_job_id == job.id)
+        ).all()
+        claimed_keys = {(claim.ams_id, claim.slot_id) for claim in claims}
+        charged_keys = {
+            (claim.ams_id, claim.slot_id)
+            for claim in claims
+            if claim.status == "charged" and (claim.ams_id, claim.slot_id) in weighted
+        }
+        slots_ok = weighted <= claimed_keys and bool(charged_keys)
+        if slots_ok:
+            savepoint.commit()
+        else:
+            savepoint.rollback()
+        return slots_ok, charged_keys
 
     def _spool_for_ams_slot(
         self,
@@ -2396,7 +2657,7 @@ class BambuClient:
     def _weighted_slot_keys(cls, mapping: list[dict]) -> set[tuple[int, int]]:
         keys: set[tuple[int, int]] = set()
         for index, slot in enumerate(mapping):
-            if not slot.get("weight"):
+            if cls._positive_slot_weight(slot) <= 0:
                 continue
             key = cls._mapping_slot_key(slot)
             keys.add(key if key is not None else (-1 - index, 0))
@@ -2413,8 +2674,8 @@ class BambuClient:
         used_spool_ids: set[uuid.UUID] = set()
         resolved: dict[tuple[int, int], Spool] = {}
         for index, slot in enumerate(task.get("amsDetailMapping", []) or []):
-            used_g = slot.get("weight", 0)
-            if not used_g:
+            used_g = self._positive_slot_weight(slot)
+            if used_g <= 0:
                 continue
             key = self._mapping_slot_key(slot)
             resolved_key = key if key is not None else (-1 - index, 0)

@@ -303,10 +303,41 @@ class Spool(SpoolBase, table=True):
     print_jobs: list["PrintJob"] = Relationship(back_populates="spool")
 
 
+class PrinterTraySpool(SQLModel, table=True):
+    """Which tray slot currently holds each spool loaded in a printer.
+
+    ``Spool.printer_id`` alone cannot distinguish two untagged rolls seated in
+    different trays of the same printer. A spool has at most one row here, and
+    each (printer, ams, tray) slot has at most one spool.
+    """
+
+    __tablename__ = "printer_tray_spool"
+    __table_args__ = (
+        UniqueConstraint(
+            "printer_id", "ams_id", "tray_id", name="uq_printer_tray_slot"
+        ),
+        UniqueConstraint("spool_id", name="uq_printer_tray_spool"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    printer_id: uuid.UUID = Field(
+        foreign_key="printer.id", ondelete="CASCADE", index=True
+    )
+    # -1 is the external/single-slot position; 0..3 are AMS units.
+    ams_id: int
+    # 0 is the external slot; 0..3 are trays inside an AMS unit.
+    tray_id: int
+    spool_id: uuid.UUID = Field(foreign_key="spool.id", ondelete="CASCADE")
+    loaded_at: datetime = Field(default_factory=get_datetime_utc)
+    updated_at: datetime = Field(default_factory=get_datetime_utc)
+
+
 class SpoolPublic(SpoolBase):
     id: uuid.UUID
     filament_id: uuid.UUID | None = None
     printer_id: uuid.UUID | None = None
+    ams_id: int | None = None
+    tray_id: int | None = None
     created_at: datetime | None = None
 
 
@@ -317,6 +348,20 @@ class SpoolsPublic(SQLModel):
 
 class SpoolActivateRequest(SQLModel):
     printer_id: uuid.UUID
+    ams_id: int | None = None
+    tray_id: int | None = None
+
+    @model_validator(mode="after")
+    def _validate_tray(self) -> "SpoolActivateRequest":
+        if (self.ams_id is None) != (self.tray_id is None):
+            raise ValueError("ams_id and tray_id must be provided together")
+        if self.ams_id is not None and self.ams_id < -1:
+            raise ValueError("ams_id must be at least -1")
+        if self.tray_id is not None and self.tray_id < 0:
+            raise ValueError("tray_id must be non-negative")
+        if self.ams_id == -1 and self.tray_id != 0:
+            raise ValueError("external slot must use tray_id 0")
+        return self
 
 
 class BarcodeScanRequest(SQLModel):

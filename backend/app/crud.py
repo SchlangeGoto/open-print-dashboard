@@ -17,11 +17,13 @@ from app.models import (
     FilamentStats,
     Printer,
     PrinterCreate,
+    PrinterTraySpool,
     PrinterUpdate,
     PrintJobFilamentUsage,
     PushToken,
     RefreshToken,
     Spool,
+    SpoolPublic,
     User,
     UserCreate,
     UserUpdate,
@@ -199,14 +201,60 @@ def update_printer(
 def delete_printer(*, session: Session, printer: Printer) -> None:
     # Unload the printer's spools in the same transaction. The FK would set
     # printer_id to null, but the spool would stay active and unreachable.
-    for spool in session.exec(
-        select(Spool).where(Spool.printer_id == printer.id)
-    ).all():
+    spools = session.exec(select(Spool).where(Spool.printer_id == printer.id)).all()
+    session.execute(
+        delete(PrinterTraySpool).where(col(PrinterTraySpool.printer_id) == printer.id)
+    )
+    if spools:
+        session.execute(
+            delete(PrinterTraySpool).where(
+                col(PrinterTraySpool.spool_id).in_([spool.id for spool in spools])
+            )
+        )
+    for spool in spools:
         spool.printer_id = None
         spool.active = False
         session.add(spool)
     session.delete(printer)
     session.commit()
+
+
+def spool_public(*, session: Session, spool: Spool) -> SpoolPublic:
+    row = session.exec(
+        select(PrinterTraySpool).where(PrinterTraySpool.spool_id == spool.id)
+    ).first()
+    return SpoolPublic.model_validate(
+        spool,
+        update={
+            "ams_id": row.ams_id if row else None,
+            "tray_id": row.tray_id if row else None,
+        },
+    )
+
+
+def spools_public(*, session: Session, spools: list[Spool]) -> list[SpoolPublic]:
+    """Serialize spools with their tray coordinates in one extra query."""
+    if not spools:
+        return []
+    rows = session.exec(
+        select(PrinterTraySpool).where(
+            col(PrinterTraySpool.spool_id).in_([spool.id for spool in spools])
+        )
+    ).all()
+    by_spool = {row.spool_id: row for row in rows}
+    result: list[SpoolPublic] = []
+    for spool in spools:
+        row = by_spool.get(spool.id)
+        result.append(
+            SpoolPublic.model_validate(
+                spool,
+                update={
+                    "ams_id": row.ams_id if row else None,
+                    "tray_id": row.tray_id if row else None,
+                },
+            )
+        )
+    return result
 
 
 # ────────────────────────────────────────────────────────────

@@ -33,6 +33,16 @@ interface Props {
   onLoaded: () => void | Promise<void>;
 }
 
+const SLOT_OPTIONS = [
+  { value: "external", label: "External / Auto" },
+  ...Array.from({ length: 4 }, (_, ams) =>
+    Array.from({ length: 4 }, (_, tray) => ({
+      value: `ams-${ams}-${tray}`,
+      label: `AMS ${ams + 1} · Slot ${tray + 1}`,
+    })),
+  ).flat(),
+];
+
 export default function LoadSpoolModal({
   spool,
   filament,
@@ -46,6 +56,11 @@ export default function LoadSpoolModal({
   const [printerId, setPrinterId] = useState<string>(
     spool?.printer_id ?? configured[0]?.id ?? "",
   );
+  const [slot, setSlot] = useState<string>(
+    spool?.ams_id != null && spool?.tray_id != null && spool.ams_id >= 0
+      ? `ams-${spool.ams_id}-${spool.tray_id}`
+      : "external",
+  );
   const [loading, setLoading] = useState(false);
 
   async function handleLoad() {
@@ -55,7 +70,16 @@ export default function LoadSpoolModal({
     }
     setLoading(true);
     try {
-      await api.activateSpool(spool.id, printerId);
+      let amsId: number | undefined;
+      let trayId: number | undefined;
+      if (slot !== "external") {
+        const match = /^ams-(\d+)-(\d+)$/.exec(slot);
+        if (match) {
+          amsId = Number(match[1]);
+          trayId = Number(match[2]);
+        }
+      }
+      await api.activateSpool(spool.id, printerId, amsId, trayId);
       toast.success("Spool loaded");
       await onLoaded();
       onClose();
@@ -103,28 +127,49 @@ export default function LoadSpoolModal({
             Configure a printer first on the printers page.
           </p>
         ) : (
-          <Field>
-            <FieldLabel htmlFor="load-printer">Printer</FieldLabel>
-            <Select
-              value={printerId}
-              onValueChange={(value) => setPrinterId(value ?? "")}
-              items={configured.map((printer) => ({
-                value: printer.id as string,
-                label: printer.name,
-              }))}
-            >
-              <SelectTrigger id="load-printer" className="w-full">
-                <SelectValue placeholder="Select a printer" />
-              </SelectTrigger>
-              <SelectContent>
-                {configured.map((printer) => (
-                  <SelectItem key={printer.id} value={printer.id as string}>
-                    {printer.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+          <>
+            <Field>
+              <FieldLabel htmlFor="load-printer">Printer</FieldLabel>
+              <Select
+                value={printerId}
+                onValueChange={(value) => setPrinterId(value ?? "")}
+                items={configured.map((printer) => ({
+                  value: printer.id as string,
+                  label: printer.name,
+                }))}
+              >
+                <SelectTrigger id="load-printer" className="w-full">
+                  <SelectValue placeholder="Select a printer" />
+                </SelectTrigger>
+                <SelectContent>
+                  {configured.map((printer) => (
+                    <SelectItem key={printer.id} value={printer.id as string}>
+                      {printer.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="load-slot">Tray / slot</FieldLabel>
+              <Select
+                value={slot}
+                onValueChange={(value) => setSlot(value ?? "external")}
+                items={SLOT_OPTIONS}
+              >
+                <SelectTrigger id="load-slot" className="w-full">
+                  <SelectValue placeholder="Select a tray" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SLOT_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </>
         )}
 
         <DialogFooter>

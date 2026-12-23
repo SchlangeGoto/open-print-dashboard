@@ -160,7 +160,7 @@ export async function testServerConnection(input: string): Promise<string> {
     const data = await res.json().catch(() => null);
     if (data !== true) {
       throw new Error(
-        "That address is reachable, but it does not look like an Open Print Dashboard server.",
+        "That address is reachable, but it does not look like an OpenPrintDash server.",
       );
     }
     return baseUrl;
@@ -688,10 +688,25 @@ export class ApiClient {
     });
   }
 
-  activateSpool(spoolId: string, printerId: string): Promise<Spool> {
+  activateSpool(
+    spoolId: string,
+    printerId: string,
+    amsId?: number | null,
+    trayId?: number | null,
+  ): Promise<Spool> {
     return this.request<Spool>(`/spools/${spoolId}/activate`, {
       method: "PUT",
-      body: JSON.stringify({ printer_id: printerId }),
+      body: JSON.stringify({
+        printer_id: printerId,
+        ...(amsId != null ? { ams_id: amsId } : {}),
+        ...(trayId != null ? { tray_id: trayId } : {}),
+      }),
+    });
+  }
+
+  unloadSpool(spoolId: string): Promise<Spool> {
+    return this.request<Spool>(`/spools/${spoolId}/unload`, {
+      method: "PUT",
     });
   }
 

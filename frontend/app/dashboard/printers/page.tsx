@@ -14,7 +14,12 @@ import {
 
 import { api, type CloudStatus, type Printer } from "@/lib/api";
 import { toast } from "@/lib/toast";
-import { formatWeight, getPrintFilament, isPrintingStatus } from "@/lib/utils";
+import {
+  formatTraySlot,
+  formatWeight,
+  getPrintFilament,
+  isPrintingStatus,
+} from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -240,7 +245,11 @@ export default function PrintersPage() {
     ? (printers.find((item) => item.serial === selectedPrinter.serial) ?? null)
     : null;
   const selectedLoadedSpool = currentSelectedPrinter?.id
-    ? spools.find((spool) => spool.printer_id === currentSelectedPrinter.id)
+    ? (spools.find(
+        (spool) =>
+          spool.printer_id === currentSelectedPrinter.id && spool.active,
+      ) ??
+      spools.find((spool) => spool.printer_id === currentSelectedPrinter.id))
     : null;
   const selectedLoadedFilament = selectedLoadedSpool
     ? filaments.find(
@@ -318,7 +327,9 @@ export default function PrintersPage() {
             const remaining =
               status?.mc_remaining_time ?? activePrint?.mc_remaining_time;
             const loadedSpool = printer.id
-              ? spools.find((spool) => spool.printer_id === printer.id)
+              ? (spools.find(
+                  (spool) => spool.printer_id === printer.id && spool.active,
+                ) ?? spools.find((spool) => spool.printer_id === printer.id))
               : null;
             const loadedFilament = loadedSpool
               ? filaments.find(
@@ -464,6 +475,15 @@ export default function PrintersPage() {
                         <div className="min-w-0 flex-1">
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                             Loaded spool
+                            {formatTraySlot(
+                              loadedSpool.ams_id,
+                              loadedSpool.tray_id,
+                            )
+                              ? ` · ${formatTraySlot(
+                                  loadedSpool.ams_id,
+                                  loadedSpool.tray_id,
+                                )}`
+                              : ""}
                           </p>
                           <p className="truncate text-sm font-medium">
                             {loadedFilament.color_name}

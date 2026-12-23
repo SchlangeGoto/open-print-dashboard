@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Open Print Dashboard",
+    "name": "OpenPrintDash",
     "slug": "open-print-dashboard",
     "version": "0.2.1",
     "orientation": "portrait",
@@ -11,7 +11,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.openprintdashboard.app",
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "Open Print Dashboard connects to your self-hosted dashboard on the local network.",
+        "NSLocalNetworkUsageDescription": "OpenPrintDash connects to your self-hosted dashboard on the local network.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }
@@ -40,7 +40,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Open Print Dashboard uses the camera to scan filament barcodes."
+          "cameraPermission": "OpenPrintDash uses the camera to scan filament barcodes."
         }
       ],
       [

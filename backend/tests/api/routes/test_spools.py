@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.models import (
     Filament,
     Printer,
+    PrinterTraySpool,
     PrintJob,
     PrintJobFilamentUsage,
     Spool,
@@ -4859,3 +4860,597 @@ def test_abandoned_marker_survives_a_late_finish(db: Session, monkeypatch) -> No
     assert stored.finish_state == "ABANDONED"
     assert db.get(Spool, replacement_a.id).remaining_g == 1000  # type: ignore[union-attr]
     assert db.get(Spool, replacement_b.id).remaining_g == 1000  # type: ignore[union-attr]
+
+
+def _new_spool(
+    client: TestClient,
+    headers: dict[str, str],
+    filament_id: str,
+    *,
+    remaining_g: float = 1000,
+) -> dict:
+    response = client.post(
+        f"{settings.API_V1_STR}/spools/",
+        headers=headers,
+        json={
+            "filament_id": filament_id,
+            "total_weight_g": 1000,
+            "remaining_g": remaining_g,
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _tray_row(db: Session, printer_id: uuid.UUID, ams_id: int, tray_id: int):
+    db.expire_all()
+    return db.exec(
+        select(PrinterTraySpool).where(
+            PrinterTraySpool.printer_id == printer_id,
+            PrinterTraySpool.ams_id == ams_id,
+            PrinterTraySpool.tray_id == tray_id,
+        )
+    ).first()
+
+
+def test_two_untagged_spools_keep_distinct_trays_on_one_printer(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    first = _new_spool(client, superuser_token_headers, filament_id)
+    second = _new_spool(client, superuser_token_headers, filament_id)
+
+    loaded_first = client.put(
+        f"{settings.API_V1_STR}/spools/{first['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": 0},
+    )
+    assert loaded_first.status_code == 200, loaded_first.text
+    assert loaded_first.json()["ams_id"] == 0
+    assert loaded_first.json()["tray_id"] == 0
+
+    loaded_second = client.put(
+        f"{settings.API_V1_STR}/spools/{second['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": 1},
+    )
+    assert loaded_second.status_code == 200, loaded_second.text
+    assert loaded_second.json()["active"] is True
+    assert loaded_second.json()["printer_id"] == str(printer.id)
+    assert loaded_second.json()["ams_id"] == 0
+    assert loaded_second.json()["tray_id"] == 1
+
+    listed = client.get(
+        f"{settings.API_V1_STR}/spools/", headers=superuser_token_headers
+    ).json()["data"]
+    by_id = {spool["id"]: spool for spool in listed}
+    assert by_id[first["id"]]["printer_id"] == str(printer.id)
+    assert by_id[first["id"]]["active"] is False
+    assert by_id[first["id"]]["ams_id"] == 0
+    assert by_id[first["id"]]["tray_id"] == 0
+    assert by_id[second["id"]]["printer_id"] == str(printer.id)
+    assert by_id[second["id"]]["active"] is True
+    assert by_id[second["id"]]["ams_id"] == 0
+    assert by_id[second["id"]]["tray_id"] == 1
+
+    active = client.get(
+        f"{settings.API_V1_STR}/spools/active",
+        headers=superuser_token_headers,
+        params={"printer_id": str(printer.id)},
+    ).json()
+    assert active["id"] == second["id"]
+    assert active["tray_id"] == 1
+
+    single = client.get(
+        f"{settings.API_V1_STR}/spools/{first['id']}",
+        headers=superuser_token_headers,
+    ).json()
+    assert single["ams_id"] == 0
+    assert single["tray_id"] == 0
+
+    assert _tray_row(db, printer.id, 0, 0).spool_id == uuid.UUID(first["id"])
+    assert _tray_row(db, printer.id, 0, 1).spool_id == uuid.UUID(second["id"])
+
+
+def test_replacing_one_tray_only_evicts_that_slots_occupant(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    rolls = [_new_spool(client, superuser_token_headers, filament_id) for _ in range(3)]
+
+    for spool, slot in zip(rolls[:2], (0, 1), strict=True):
+        response = client.put(
+            f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+            headers=superuser_token_headers,
+            json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": slot},
+        )
+        assert response.status_code == 200, response.text
+
+    replaced = client.put(
+        f"{settings.API_V1_STR}/spools/{rolls[2]['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": 1},
+    )
+    assert replaced.status_code == 200, replaced.text
+
+    listed = client.get(
+        f"{settings.API_V1_STR}/spools/", headers=superuser_token_headers
+    ).json()["data"]
+    by_id = {spool["id"]: spool for spool in listed}
+    assert by_id[rolls[0]["id"]]["printer_id"] == str(printer.id)
+    assert by_id[rolls[0]["id"]]["active"] is False
+    assert by_id[rolls[0]["id"]]["tray_id"] == 0
+    assert by_id[rolls[1]["id"]]["printer_id"] is None
+    assert by_id[rolls[1]["id"]]["active"] is False
+    assert by_id[rolls[1]["id"]]["ams_id"] is None
+    assert by_id[rolls[1]["id"]]["tray_id"] is None
+    assert by_id[rolls[2]["id"]]["printer_id"] == str(printer.id)
+    assert by_id[rolls[2]["id"]]["active"] is True
+    assert by_id[rolls[2]["id"]]["tray_id"] == 1
+
+    assert _tray_row(db, printer.id, 0, 0).spool_id == uuid.UUID(rolls[0]["id"])
+    assert _tray_row(db, printer.id, 0, 1).spool_id == uuid.UUID(rolls[2]["id"])
+
+
+def test_legacy_activate_seats_external_slot_and_unload_clears_it(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    spool = _new_spool(client, superuser_token_headers, filament_id)
+
+    activated = client.put(
+        f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id)},
+    )
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["ams_id"] == -1
+    assert activated.json()["tray_id"] == 0
+    assert _tray_row(db, printer.id, -1, 0).spool_id == uuid.UUID(spool["id"])
+
+    unloaded = client.put(
+        f"{settings.API_V1_STR}/spools/{spool['id']}/unload",
+        headers=superuser_token_headers,
+    )
+    assert unloaded.status_code == 200, unloaded.text
+    assert unloaded.json()["active"] is False
+    assert unloaded.json()["printer_id"] is None
+    assert unloaded.json()["ams_id"] is None
+    assert unloaded.json()["tray_id"] is None
+
+    db.expire_all()
+    stored = db.get(Spool, uuid.UUID(spool["id"]))
+    assert stored is not None
+    assert stored.active is False
+    assert stored.printer_id is None
+    assert db.exec(select(PrinterTraySpool)).all() == []
+
+    # Unloading an already unloaded spool is idempotent.
+    again = client.put(
+        f"{settings.API_V1_STR}/spools/{spool['id']}/unload",
+        headers=superuser_token_headers,
+    )
+    assert again.status_code == 200, again.text
+
+
+def test_activate_requires_ams_and_tray_together(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    spool = _new_spool(client, superuser_token_headers, filament_id)
+
+    only_ams = client.put(
+        f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id), "ams_id": 0},
+    )
+    assert only_ams.status_code == 422
+    only_tray = client.put(
+        f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id), "tray_id": 1},
+    )
+    assert only_tray.status_code == 422
+
+
+def test_deleting_a_printer_clears_tray_associations(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    spools = [
+        _new_spool(client, superuser_token_headers, filament_id) for _ in range(2)
+    ]
+    for spool, slot in zip(spools, (0, 1), strict=True):
+        response = client.put(
+            f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+            headers=superuser_token_headers,
+            json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": slot},
+        )
+        assert response.status_code == 200, response.text
+
+    deleted = client.delete(
+        f"{settings.API_V1_STR}/printers/{printer.id}",
+        headers=superuser_token_headers,
+    )
+    assert deleted.status_code == 200, deleted.text
+
+    db.expire_all()
+    assert db.exec(select(PrinterTraySpool)).all() == []
+    for spool in spools:
+        stored = db.get(Spool, uuid.UUID(spool["id"]))
+        assert stored is not None
+        assert stored.printer_id is None
+        assert stored.active is False
+
+
+def test_ams_sync_keeps_untagged_spools_in_other_trays(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    first = _new_spool(client, superuser_token_headers, filament_id)
+    second = _new_spool(client, superuser_token_headers, filament_id)
+    for spool, slot in ((first, 0), (second, 1)):
+        response = client.put(
+            f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+            headers=superuser_token_headers,
+            json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": slot},
+        )
+        assert response.status_code == 200, response.text
+
+    ams = {
+        "ams": [
+            {
+                "id": 0,
+                "tray": [
+                    {
+                        "id": 2,
+                        "tag_uid": "SYNC-TRAY-2",
+                        "tray_type": "PLA",
+                        "tray_info_idx": "GFL99",
+                        "tray_color": "112233",
+                        "tray_weight": "1000",
+                        "remain": "40",
+                    }
+                ],
+            }
+        ]
+    }
+    client_bambu = BambuClient()
+    client_bambu.serial = printer.serial
+    client_bambu._current_status = {"tray_now": 2, "ams": ams}
+    assert client_bambu._sync_ams_trays(ams, "sync-tray-2") is True
+
+    db.expire_all()
+    first_row = _tray_row(db, printer.id, 0, 0)
+    second_row = _tray_row(db, printer.id, 0, 1)
+    tagged_row = _tray_row(db, printer.id, 0, 2)
+    assert first_row is not None and first_row.spool_id == uuid.UUID(first["id"])
+    assert second_row is not None and second_row.spool_id == uuid.UUID(second["id"])
+    assert tagged_row is not None
+
+    stored_first = db.get(Spool, uuid.UUID(first["id"]))
+    stored_second = db.get(Spool, uuid.UUID(second["id"]))
+    tagged = db.get(Spool, tagged_row.spool_id)
+    assert stored_first is not None and stored_first.printer_id == printer.id
+    assert stored_second is not None and stored_second.printer_id == printer.id
+    assert stored_first.active is False
+    assert stored_second.active is False
+    assert tagged is not None and tagged.active is True
+    assert tagged.printer_id == printer.id
+
+
+def test_multi_slot_print_resolves_two_untagged_tray_spools(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    filament = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="Tray untagged",
+        color_hex="#445566",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    printer = _create_printer(db)
+    first = _new_spool(client, superuser_token_headers, str(filament.id))
+    second = _new_spool(client, superuser_token_headers, str(filament.id))
+    for spool, slot in ((first, 0), (second, 1)):
+        response = client.put(
+            f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+            headers=superuser_token_headers,
+            json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": slot},
+        )
+        assert response.status_code == 200, response.text
+
+    client_bambu = BambuClient()
+    client_bambu.serial = printer.serial
+    client_bambu._current_status = {
+        "ams": {
+            "ams": [
+                {
+                    "id": 0,
+                    "tray": [
+                        {"id": 0, "tag_uid": ""},
+                        {"id": 1, "tag_uid": ""},
+                    ],
+                }
+            ]
+        }
+    }
+    task = {
+        "amsDetailMapping": [
+            {"ams": 0, "slot": 0, "filamentId": "GFL99", "weight": 100},
+            {"ams": 0, "slot": 1, "filamentId": "GFL99", "weight": 50},
+        ]
+    }
+    client_bambu._deduct_filament_from_spools(db, task)
+    db.commit()
+
+    db.expire_all()
+    stored_first = db.get(Spool, uuid.UUID(first["id"]))
+    stored_second = db.get(Spool, uuid.UUID(second["id"]))
+    assert stored_first is not None and stored_first.remaining_g == 900
+    assert stored_second is not None and stored_second.remaining_g == 950
+
+
+def test_editing_active_spool_preserves_other_loaded_ams_trays(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    first = _new_spool(client, superuser_token_headers, filament_id)
+    second = _new_spool(client, superuser_token_headers, filament_id)
+
+    for spool, slot in ((first, 0), (second, 1)):
+        res = client.put(
+            f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+            headers=superuser_token_headers,
+            json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": slot},
+        )
+        assert res.status_code == 200, res.text
+
+    # Editing the active spool (second) must not unload the other AMS tray.
+    edit = client.put(
+        f"{settings.API_V1_STR}/spools/{second['id']}",
+        headers=superuser_token_headers,
+        json={"notes": "Updated note", "remaining_g": 850},
+    )
+    assert edit.status_code == 200, edit.text
+
+    db.expire_all()
+    first_row = _tray_row(db, printer.id, 0, 0)
+    second_row = _tray_row(db, printer.id, 0, 1)
+    assert first_row is not None and first_row.spool_id == uuid.UUID(first["id"])
+    assert second_row is not None and second_row.spool_id == uuid.UUID(second["id"])
+    stored_first = db.get(Spool, uuid.UUID(first["id"]))
+    assert stored_first is not None and stored_first.printer_id == printer.id
+
+
+def test_legacy_external_activation_resolves_mapped_deduction(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    filament = Filament(
+        brand="Test",
+        material="PLA",
+        color_name="External legacy",
+        color_hex="#778899",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    printer = _create_printer(db)
+    spool = _new_spool(client, superuser_token_headers, str(filament.id))
+    res = client.put(
+        f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id)},
+    )
+    assert res.status_code == 200, res.text
+
+    client_bambu = BambuClient()
+    client_bambu.serial = printer.serial
+    client_bambu._current_status = {}
+    client_bambu._deduct_filament_from_spools(
+        db,
+        {
+            "amsDetailMapping": [
+                {"ams": 0, "slot": 0, "filamentId": "GFL99", "weight": 80}
+            ]
+        },
+    )
+    db.commit()
+
+    db.expire_all()
+    stored = db.get(Spool, uuid.UUID(spool["id"]))
+    assert stored is not None and stored.remaining_g == 920
+
+
+def test_untagged_ams_tray_does_not_charge_stale_tagged_occupant(
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    filament = Filament(
+        brand="Bambu",
+        material="PLA",
+        color_name="Stale tag",
+        color_hex="#112233",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    printer = _create_printer(db)
+    tagged = Spool(
+        filament_id=filament.id,
+        printer_id=printer.id,
+        active=True,
+        total_weight_g=1000,
+        remaining_g=1000,
+        tag_uid="STALE-TAG-01",
+    )
+    db.add(tagged)
+    db.commit()
+    db.refresh(tagged)
+    db.add(
+        PrinterTraySpool(
+            printer_id=printer.id,
+            ams_id=0,
+            tray_id=0,
+            spool_id=tagged.id,
+        )
+    )
+    db.commit()
+
+    client_bambu = BambuClient()
+    client_bambu.serial = printer.serial
+    ams = {
+        "ams": [
+            {
+                "id": 0,
+                "tray": [{"id": 0, "tag_uid": "", "tray_type": "PLA"}],
+            }
+        ]
+    }
+    client_bambu._current_status = {"ams": ams}
+    # Even before sync, _spool_for_ams_slot refuses to charge a tagged spool for
+    # an untagged tray.
+    resolved = client_bambu._spool_for_ams_slot(
+        db, printer.id, {"ams": 0, "slot": 0}, set(), "GFL99", "PLA"
+    )
+    assert resolved is None
+
+    # Sync also clears the stale tagged occupant when an untagged roll appears.
+    assert client_bambu._sync_ams_trays(ams, "swap-to-untagged") is True
+    db.expire_all()
+    assert _tray_row(db, printer.id, 0, 0) is None
+    stored_tagged = db.get(Spool, tagged.id)
+    assert stored_tagged is not None and stored_tagged.printer_id is None
+
+
+def test_tagged_ams_sync_does_not_steal_untagged_spool_from_other_tray(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    from app.services.bambu_client import BambuClient
+
+    filament = Filament(
+        brand="Bambu",
+        material="PLA",
+        color_name="No steal",
+        color_hex="#223344",
+        bambu_info_idx="GFL99",
+    )
+    db.add(filament)
+    db.commit()
+    db.refresh(filament)
+    printer = _create_printer(db)
+    untagged = _new_spool(client, superuser_token_headers, str(filament.id))
+    res = client.put(
+        f"{settings.API_V1_STR}/spools/{untagged['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id), "ams_id": 0, "tray_id": 0},
+    )
+    assert res.status_code == 200, res.text
+
+    client_bambu = BambuClient()
+    client_bambu.serial = printer.serial
+    ams = {
+        "ams": [
+            {
+                "id": 0,
+                "tray": [
+                    {"id": 0, "tag_uid": "", "tray_type": "PLA"},
+                    {
+                        "id": 1,
+                        "tag_uid": "NEW-TAG-SLOT-1",
+                        "tray_info_idx": "GFL99",
+                        "tray_type": "PLA",
+                        "tray_color": "223344FF",
+                        "tray_weight": "1000",
+                        "remain": 100,
+                    },
+                ],
+            }
+        ]
+    }
+    client_bambu._current_status = {"tray_now": 1, "ams": ams}
+    assert client_bambu._sync_ams_trays(ams, "new-tag-slot-1") is True
+
+    db.expire_all()
+    slot0 = _tray_row(db, printer.id, 0, 0)
+    slot1 = _tray_row(db, printer.id, 0, 1)
+    assert slot0 is not None and slot0.spool_id == uuid.UUID(untagged["id"])
+    assert slot1 is not None and slot1.spool_id != uuid.UUID(untagged["id"])
+    stored_untagged = db.get(Spool, uuid.UUID(untagged["id"]))
+    assert stored_untagged is not None and stored_untagged.tag_uid is None
+
+
+def test_activate_rejects_external_slot_with_nonzero_tray_id(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+) -> None:
+    filament_id = _create_filament(client, superuser_token_headers)
+    printer = _create_printer(db)
+    spool = _new_spool(client, superuser_token_headers, filament_id)
+    res = client.put(
+        f"{settings.API_V1_STR}/spools/{spool['id']}/activate",
+        headers=superuser_token_headers,
+        json={"printer_id": str(printer.id), "ams_id": -1, "tray_id": 2},
+    )
+    assert res.status_code == 422
+
+
+def test_ams_signature_tracks_tray_type_and_vt_tray() -> None:
+    from app.services.bambu_client import BambuClient
+
+    client_bambu = BambuClient()
+    ams_loaded = {
+        "ams": [{"id": 0, "tray": [{"id": 0, "tag_uid": "", "tray_type": "PLA"}]}]
+    }
+    ams_empty = {
+        "ams": [{"id": 0, "tray": [{"id": 0, "tag_uid": "", "tray_type": ""}]}]
+    }
+    assert client_bambu._ams_signature_for(
+        ams_loaded
+    ) != client_bambu._ams_signature_for(ams_empty)
+
+    client_bambu._current_status = {"vt_tray": {"tag_uid": "", "tray_type": "PLA"}}
+    sig_a = client_bambu._ams_signature_for(ams_empty)
+    client_bambu._current_status = {"vt_tray": {"tag_uid": "", "tray_type": ""}}
+    sig_b = client_bambu._ams_signature_for(ams_empty)
+    assert sig_a != sig_b

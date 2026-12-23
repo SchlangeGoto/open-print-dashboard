@@ -10,6 +10,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +27,7 @@ import { getBuildInfo } from "@/lib/build-info";
 import { isHostedServer } from "@/lib/config";
 import { formatError, getInitials } from "@/lib/format";
 import { TAB_BAR_HEIGHT } from "@/lib/layout";
+import { useScanSoundPreference } from "@/lib/scan-preferences";
 import { radius, spacing, useTheme } from "@/lib/theme";
 
 export default function SettingsScreen() {
@@ -44,6 +46,8 @@ export default function SettingsScreen() {
   const canManageMembers =
     activeTenant?.role === "owner" || activeTenant?.role === "admin";
   const hosted = isHostedServer(serverUrl);
+  const { enabled: scanSoundEnabled, setEnabled: setScanSoundEnabled } =
+    useScanSoundPreference();
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<
     { ok: boolean; message: string } | null
@@ -258,6 +262,41 @@ export default function SettingsScreen() {
               }
             />
           ) : null}
+        </Card>
+
+        <Card style={styles.section}>
+          <View style={styles.sectionTitle}>
+            <View
+              style={[
+                styles.iconWrap,
+                { backgroundColor: `${theme.colors.accent}18` },
+              ]}
+            >
+              <Ionicons
+                name="scan-outline"
+                size={18}
+                color={theme.colors.accentText}
+              />
+            </View>
+            <AppText variant="heading">Scanning</AppText>
+          </View>
+          <View style={styles.settingRow}>
+            <View style={styles.settingText}>
+              <AppText variant="label">Scan success sound</AppText>
+              <AppText variant="caption" muted style={styles.bodyText}>
+                Play a short chime on every successful filament scan
+              </AppText>
+            </View>
+            <Switch
+              accessibilityLabel="Scan success sound"
+              value={scanSoundEnabled}
+              onValueChange={setScanSoundEnabled}
+              trackColor={{
+                false: theme.colors.border,
+                true: theme.colors.accent,
+              }}
+            />
+          </View>
         </Card>
 
         <Card style={styles.section}>
@@ -509,6 +548,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
+  },
+  settingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  settingText: {
+    flex: 1,
+    gap: 2,
   },
   iconWrap: {
     width: 34,

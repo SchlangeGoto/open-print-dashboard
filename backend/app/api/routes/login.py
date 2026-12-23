@@ -55,23 +55,9 @@ def _refresh_error(detail: str) -> HTTPException:
     )
 
 
-def _revoke_all_refresh_tokens(
-    session: Session, user_id: uuid.UUID, now: datetime
-) -> None:
-    user = session.get(User, user_id)
-    if user:
-        # A detected reuse invalidates stateless access tokens as well.
-        user.sessions_revoked_at = now
-        session.add(user)
-    tokens = session.exec(
-        select(RefreshToken).where(
-            RefreshToken.user_id == user_id,
-            col(RefreshToken.revoked_at).is_(None),
-        )
-    ).all()
-    for token in tokens:
-        token.revoked_at = now
-        session.add(token)
+def _revoke_all_refresh_tokens(session: Session, user_id: uuid.UUID) -> None:
+    """Revoke every session and pending pairing token for the user."""
+    crud.revoke_user_refresh_tokens(session=session, user_id=user_id)
 
 
 def _purge_stale_refresh_tokens(session: Session, user_id: uuid.UUID) -> None:
@@ -90,7 +76,7 @@ def _purge_stale_refresh_tokens(session: Session, user_id: uuid.UUID) -> None:
         session.delete(token)
 
 
-def _issue_token_pair(session: Session, user: User) -> Token:
+def issue_token_pair(session: Session, user: User) -> Token:
     """Create an access token plus a fresh, rotating refresh token."""
     _purge_stale_refresh_tokens(session, user.id)
     raw_refresh_token = security.generate_refresh_token()
@@ -131,7 +117,7 @@ def login_access_token(
     user = session.exec(select(User).where(User.id == user.id).with_for_update()).one()
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
-    return _issue_token_pair(session, user)
+    return issue_token_pair(session, user)
 
 
 @router.post("/login/refresh")
@@ -175,7 +161,7 @@ def refresh_access_token(session: SessionDep, body: RefreshTokenRequest) -> Toke
             # A racing tab or a retried request. Reject the old token but do
             # not punish the other active sessions.
             raise _refresh_error("Refresh token already rotated")
-        _revoke_all_refresh_tokens(session, stored.user_id, now)
+        _revoke_all_refresh_tokens(session, stored.user_id)
         session.commit()
         raise _refresh_error("Refresh token reuse detected")
 
@@ -192,7 +178,7 @@ def refresh_access_token(session: SessionDep, body: RefreshTokenRequest) -> Toke
 
     stored.revoked_at = now
     session.add(stored)
-    return _issue_token_pair(session, user)
+    return issue_token_pair(session, user)
 
 
 @router.post("/login/logout")

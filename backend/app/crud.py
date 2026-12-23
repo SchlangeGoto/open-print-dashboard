@@ -15,6 +15,8 @@ from app.models import (
     AppSetting,
     Filament,
     FilamentStats,
+    PairingAuditLog,
+    PairingToken,
     Printer,
     PrinterCreate,
     PrinterTraySpool,
@@ -127,6 +129,25 @@ def revoke_user_refresh_tokens(*, session: Session, user_id: uuid.UUID) -> None:
     for token in tokens:
         token.revoked_at = now
         session.add(token)
+    pairing_tokens = session.exec(
+        select(PairingToken).where(
+            PairingToken.user_id == user_id,
+            col(PairingToken.revoked_at).is_(None),
+            col(PairingToken.consumed_at).is_(None),
+            col(PairingToken.expires_at) > now,
+        )
+    ).all()
+    for pairing_token in pairing_tokens:
+        pairing_token.revoked_at = now
+        session.add(pairing_token)
+        session.add(
+            PairingAuditLog(
+                event="pairing.revoke",
+                actor_user_id=user_id,
+                token_id=pairing_token.id,
+                reason="sessions_revoked",
+            )
+        )
     # The caller commits; revocation and the password change must be one
     # transaction.
 

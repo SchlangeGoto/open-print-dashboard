@@ -9,8 +9,15 @@ import {
   type ReactNode,
 } from "react";
 
-import { ApiClient, ApiError, normalizeServerUrl, type AuthTokens } from "./api";
 import {
+  ApiClient,
+  ApiError,
+  normalizeServerUrl,
+  testServerConnection,
+  type AuthTokens,
+} from "./api";
+import {
+  clearStoredServerUrl,
   clearStoredSession,
   clearStoredTenantId,
   loadStoredServerUrl,
@@ -71,6 +78,7 @@ interface AuthContextValue {
   needsTenantSelection: boolean;
   api: ApiClient;
   login: (email: string, password: string) => Promise<void>;
+  pairWithQr: (serverUrl: string, token: string) => Promise<boolean>;
   logout: () => Promise<void>;
   switchTenant: (tenantId: string) => Promise<void>;
   refreshTenants: () => Promise<TenantLoadResult>;
@@ -200,7 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (status === "authenticated") {
       void registerPushToken(apiClient);
     }
-  }, [status]);
+  }, [status, serverUrl, user?.id]);
 
   const restore = useCallback(async () => {
     const epoch = ++restoreEpoch.current;
@@ -302,6 +310,112 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadTenants],
   );
 
+  const pairWithQr = useCallback(
+    async (inputUrl: string, token: string): Promise<boolean> => {
+      const generation = ++restoreEpoch.current;
+      let minted: { url: string; tokens: AuthTokens } | null = null;
+
+      const revokeMinted = () => {
+        if (!minted?.tokens.refreshToken) return;
+        void apiClient
+          .revokeRefreshToken(minted.url, minted.tokens.refreshToken)
+          .catch(() => undefined);
+      };
+
+      const normalized = await testServerConnection(inputUrl);
+      if (generation !== restoreEpoch.current) return false;
+
+      const data = await apiClient.redeemPairingToken(normalized, token);
+      const tokens: AuthTokens = {
+        accessToken: data.access_token ?? "",
+        refreshToken: data.refresh_token ?? "",
+        expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+      };
+      if (tokens.refreshToken) {
+        minted = { url: normalized, tokens };
+      }
+      if (generation !== restoreEpoch.current) {
+        revokeMinted();
+        return false;
+      }
+      if (!tokens.accessToken) {
+        revokeMinted();
+        throw new Error("The server did not return a session.");
+      }
+
+      // Verify the newly minted session before mutating any global auth state,
+      // unregistering the previous push token, or writing SecureStore.
+      let probed: { me: UserPublic; tenants: TenantMembership[] | null };
+      try {
+        probed = await apiClient.probeSession(normalized, tokens.accessToken);
+      } catch (error) {
+        revokeMinted();
+        if (generation !== restoreEpoch.current) return false;
+        throw error;
+      }
+      if (generation !== restoreEpoch.current) {
+        revokeMinted();
+        return false;
+      }
+
+      // Session is verified; now cleanly retire the old session and commit.
+      apiClient.invalidateSession();
+      await Promise.race([
+        unregisterPushToken(apiClient),
+        new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+      ]);
+      if (generation !== restoreEpoch.current) {
+        revokeMinted();
+        return false;
+      }
+      forgetPushToken();
+
+      const previousServerUrl = sessionServerUrl;
+      const previousTokens = sessionTokens;
+      const previousTenantId = sessionTenantId;
+      try {
+        await saveStoredServerUrl(normalized);
+        await saveStoredSession(tokens);
+        await clearStoredTenantId();
+      } catch (error) {
+        revokeMinted();
+        try {
+          if (previousServerUrl) await saveStoredServerUrl(previousServerUrl);
+          else await clearStoredServerUrl();
+          if (previousTokens) await saveStoredSession(previousTokens);
+          else await clearStoredSession();
+          if (previousTenantId) await saveStoredTenantId(previousTenantId);
+          else await clearStoredTenantId();
+        } catch {
+          // Storage rollback is best effort.
+        }
+        throw error;
+      }
+
+      if (generation !== restoreEpoch.current) {
+        revokeMinted();
+        return false;
+      }
+
+      sessionServerUrl = normalized;
+      sessionTokens = tokens;
+      sessionTenantId = null;
+      setServerUrlState(normalized);
+      setUser(probed.me);
+      if (probed.tenants) {
+        await applyTenants(probed.tenants);
+      } else {
+        setTenants([]);
+        setActiveTenantId(null);
+        setNeedsTenantSelection(false);
+      }
+      if (generation !== restoreEpoch.current) return false;
+      setStatus("authenticated");
+      return true;
+    },
+    [applyTenants],
+  );
+
   const logout = useCallback(async () => {
     restoreEpoch.current += 1;
     // Do not let an unreachable push endpoint hold the logout button.
@@ -366,6 +480,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       needsTenantSelection,
       api: apiClient,
       login,
+      pairWithQr,
       logout,
       switchTenant,
       refreshTenants: loadTenants,
@@ -380,6 +495,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeTenantId,
       needsTenantSelection,
       login,
+      pairWithQr,
       logout,
       switchTenant,
       loadTenants,

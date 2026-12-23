@@ -335,6 +335,44 @@ export interface CloudStatus {
   error: string | null;
 }
 
+export type PairingTokenStatus = "active" | "consumed" | "revoked" | "expired";
+
+export interface PairingTokenCreateResponse {
+  id: string;
+  token: string;
+  created_at: string;
+  expires_at: string;
+  expires_in: number;
+}
+
+export interface PairingTokenPublic {
+  id: string;
+  status: PairingTokenStatus;
+  created_at: string;
+  expires_at: string;
+  consumed_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface PairingTokensPublic {
+  data: PairingTokenPublic[];
+  count: number;
+}
+
+export interface PairingAuditLogPublic {
+  id: string;
+  event: string;
+  token_id: string | null;
+  reason: string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface PairingAuditLogsPublic {
+  data: PairingAuditLogPublic[];
+  count: number;
+}
+
 export interface BarcodeScanResult {
   found: boolean;
   code: string;
@@ -462,6 +500,17 @@ const apiImpl = {
 
   // Settings
   getSettings: () => request<{ key: string; value: string }[]>("/settings/"),
+
+  // Mobile QR pairing
+  createPairingToken: () =>
+    request<PairingTokenCreateResponse>("/pairing/tokens", { method: "POST" }),
+  getPairingTokens: () => request<PairingTokensPublic>("/pairing/tokens"),
+  revokePairingToken: (id: string) =>
+    request<{ message: string }>(`/pairing/tokens/${id}`, {
+      method: "DELETE",
+    }),
+  getPairingAuditLogs: () =>
+    request<PairingAuditLogsPublic>("/pairing/audit"),
 
   getUpdateStatus: () => request<UpdateStatus>("/system/update"),
   startUpdate: (tag: string) =>

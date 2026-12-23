@@ -51,6 +51,15 @@ def hash_refresh_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def generate_pairing_token() -> str:
+    """Return an opaque, high-entropy mobile pairing token."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_pairing_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def verify_password(
     plain_password: str, hashed_password: str
 ) -> tuple[bool, str | None]:

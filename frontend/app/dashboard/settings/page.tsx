@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
+import QRCode from "qrcode";
 import {
   Cloud,
   Download,
@@ -10,13 +11,19 @@ import {
   Monitor,
   Moon,
   Palette,
+  QrCode,
   RefreshCw,
   Sun,
   User,
 } from "lucide-react";
 
 import { ACCENTS, useAppearance, type AccentId } from "@/lib/appearance";
-import { api, type UpdateStatus } from "@/lib/api";
+import {
+  api,
+  type PairingAuditLogPublic,
+  type PairingTokenPublic,
+  type UpdateStatus,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 import {
@@ -55,6 +62,24 @@ function initials(name: string | null | undefined): string {
     .toUpperCase();
 }
 
+const PAIRING_STATUS_VARIANTS: Record<
+  PairingTokenPublic["status"],
+  "success" | "secondary" | "warning" | "destructive"
+> = {
+  active: "success",
+  consumed: "secondary",
+  revoked: "warning",
+  expired: "destructive",
+};
+
+const PAIRING_EVENT_LABELS: Record<string, string> = {
+  "pairing.create": "QR generated",
+  "pairing.redeem": "Mobile app paired",
+  "pairing.revoke": "QR revoked",
+  "pairing.expire": "QR expired",
+  "pairing.fail": "Pairing failed",
+};
+
 export default function SettingsPage() {
   const router = useRouter();
   const { logout, username } = useAuth();
@@ -71,8 +96,121 @@ export default function SettingsPage() {
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [pairingTokens, setPairingTokens] = useState<PairingTokenPublic[]>([]);
+  const [pairingAudit, setPairingAudit] = useState<PairingAuditLogPublic[]>([]);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [pairingQr, setPairingQr] = useState<{
+    id: string;
+    dataUrl: string;
+    expiresAt: number;
+  } | null>(null);
+  const [pairingNow, setPairingNow] = useState(() => Date.now());
+  const pairingSeqRef = useRef(0);
 
   useEffect(() => setMounted(true), []);
+
+  const refreshPairing = useCallback(async () => {
+    const seq = ++pairingSeqRef.current;
+    try {
+      const [tokens, audit] = await Promise.all([
+        api.getPairingTokens(),
+        api.getPairingAuditLogs(),
+      ]);
+      if (seq !== pairingSeqRef.current) return;
+      setPairingTokens(tokens.data);
+      setPairingAudit(audit.data);
+      setPairingQr((current) => {
+        if (!current) return current;
+        const matched = tokens.data.find((token) => token.id === current.id);
+        return matched && matched.status !== "active" ? null : current;
+      });
+      setPairingError(null);
+    } catch (error) {
+      if (seq !== pairingSeqRef.current) return;
+      setPairingError(
+        error instanceof Error
+          ? error.message
+          : "Could not load pairing activity",
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPairing();
+    const timer = window.setInterval(() => void refreshPairing(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [refreshPairing]);
+
+  useEffect(() => {
+    if (!pairingQr) return;
+    const tick = () => {
+      const current = Date.now();
+      setPairingNow(current);
+      if (current >= pairingQr.expiresAt) {
+        setPairingQr(null);
+        void refreshPairing();
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [pairingQr, refreshPairing]);
+
+  async function handleGeneratePairingQr() {
+    if (pairingBusy) return;
+    setPairingBusy(true);
+    setPairingError(null);
+    try {
+      const created = await api.createPairingToken();
+      const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
+      const serverUrl = configured || window.location.origin;
+      const payload = `opd-pair://v1?url=${encodeURIComponent(serverUrl)}&token=${encodeURIComponent(created.token)}`;
+      const dataUrl = await QRCode.toDataURL(payload, {
+        width: 240,
+        margin: 1,
+      });
+      pairingSeqRef.current += 1;
+      setPairingNow(Date.now());
+      setPairingQr({
+        id: created.id,
+        dataUrl,
+        expiresAt: Date.now() + created.expires_in * 1000,
+      });
+      toast.success("Pairing QR generated");
+      await refreshPairing();
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Could not generate pairing QR";
+      setPairingError(message);
+      toast.error(message);
+    } finally {
+      setPairingBusy(false);
+    }
+  }
+
+  async function handleRevokePairing(id: string) {
+    if (pairingBusy) return;
+    setPairingBusy(true);
+    setPairingError(null);
+    try {
+      await api.revokePairingToken(id);
+      setPairingQr((current) => (current?.id === id ? null : current));
+      toast.success("Pairing QR revoked");
+      await refreshPairing();
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Could not revoke pairing token";
+      setPairingError(message);
+      toast.error(message);
+    } finally {
+      setPairingBusy(false);
+    }
+  }
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -162,6 +300,12 @@ export default function SettingsPage() {
     settings.bambu_cloud_email || settings.bambu_cloud_token,
   );
   const themeValue = mounted && theme ? [theme] : [];
+  const pairingRemaining = pairingQr
+    ? Math.max(0, Math.ceil((pairingQr.expiresAt - pairingNow) / 1000))
+    : 0;
+  const pairingCountdown = `${Math.floor(pairingRemaining / 60)}:${String(
+    pairingRemaining % 60,
+  ).padStart(2, "0")}`;
 
   async function handleBambuConnection() {
     if (!cloudConnected) {
@@ -530,6 +674,188 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-start gap-3">
+            <div className="rounded-lg bg-violet-500/10 p-2 text-violet-600 dark:text-violet-400">
+              <QrCode className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <CardTitle>Pair mobile app</CardTitle>
+              <CardDescription>
+                Generate a short-lived QR code with this server&apos;s URL and
+                a one-time sign-in token. The mobile app scans it to connect
+                and sign in.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {pairingError ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+            >
+              <p>Could not update pairing: {pairingError}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => void refreshPairing()}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-4 rounded-lg border bg-muted/30 p-4 sm:flex-row sm:items-center">
+            {pairingQr ? (
+              <div className="flex shrink-0 flex-col items-center gap-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={pairingQr.dataUrl}
+                  alt="Mobile pairing QR code"
+                  width={192}
+                  height={192}
+                  className="size-48 max-w-full rounded-lg bg-white p-2"
+                />
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {pairingRemaining > 0
+                    ? `Expires in ${pairingCountdown}`
+                    : "Expired"}
+                </p>
+              </div>
+            ) : (
+              <div className="flex size-48 shrink-0 items-center justify-center rounded-lg border border-dashed bg-background text-muted-foreground">
+                <QrCode className="size-10" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1 space-y-3">
+              <div>
+                <p className="text-sm font-medium">
+                  {pairingQr
+                    ? "Scan this code with the mobile app"
+                    : "Create a one-time pairing code"}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {pairingQr
+                    ? "Open the mobile app and choose Scan pairing QR. The code disappears when it expires, and you can revoke it immediately."
+                    : "The code expires automatically and works once. The raw token is only embedded in the QR image and is never shown again."}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {pairingQr ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={pairingBusy}
+                      onClick={() => void handleRevokePairing(pairingQr.id)}
+                    >
+                      Revoke QR
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={pairingBusy}
+                      onClick={() => void handleGeneratePairingQr()}
+                    >
+                      <QrCode /> New QR
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={pairingBusy}
+                    onClick={() => void handleGeneratePairingQr()}
+                  >
+                    <QrCode />{" "}
+                    {pairingBusy ? "Generating…" : "Generate pairing QR"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="min-w-0 space-y-2">
+              <p className="text-sm font-medium">Recent pairing codes</p>
+              {pairingTokens.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No pairing codes generated yet.
+                </p>
+              ) : (
+                <ul className="divide-y rounded-lg border">
+                  {pairingTokens.slice(0, 5).map((token) => (
+                    <li
+                      key={token.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={PAIRING_STATUS_VARIANTS[token.status]}>
+                            {token.status}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {new Date(token.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                        {token.status === "active" ? (
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            Expires{" "}
+                            {new Date(token.expires_at).toLocaleTimeString()}
+                          </p>
+                        ) : null}
+                      </div>
+                      {token.status === "active" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={pairingBusy}
+                          onClick={() => void handleRevokePairing(token.id)}
+                        >
+                          Revoke
+                        </Button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="min-w-0 space-y-2">
+              <p className="text-sm font-medium">Recent pairing events</p>
+              {pairingAudit.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No pairing events yet.
+                </p>
+              ) : (
+                <ul className="divide-y rounded-lg border">
+                  {pairingAudit.slice(0, 6).map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <span className="min-w-0 truncate">
+                        {PAIRING_EVENT_LABELS[entry.event] ?? entry.event}
+                        {entry.reason ? (
+                          <span className="text-muted-foreground">
+                            {" "}
+                            · {entry.reason.replaceAll("_", " ")}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {new Date(entry.created_at).toLocaleTimeString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <AlertDialog open={confirmUpdate} onOpenChange={setConfirmUpdate}>
         <AlertDialogContent size="sm">

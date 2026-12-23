@@ -124,6 +124,88 @@ class RefreshToken(SQLModel, table=True):
 
 
 # ────────────────────────────────────────────────────────────
+# Mobile QR pairing
+# ────────────────────────────────────────────────────────────
+class PairingToken(SQLModel, table=True):
+    __tablename__ = "pairing_token"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", ondelete="CASCADE", index=True)
+    # Only the SHA-256 hash of the one-time QR token is stored.
+    token_hash: str = Field(unique=True, index=True, max_length=64)
+    created_at: datetime = Field(default_factory=get_datetime_utc)
+    expires_at: datetime
+    consumed_at: datetime | None = None
+    revoked_at: datetime | None = None
+    created_by_ip: str | None = Field(default=None, max_length=64)
+    created_by_user_agent: str | None = Field(default=None, max_length=255)
+
+
+class PairingTokenCreateResponse(SQLModel):
+    id: uuid.UUID
+    token: str
+    created_at: datetime
+    expires_at: datetime
+    expires_in: int
+
+
+class PairingTokenPublic(SQLModel):
+    id: uuid.UUID
+    status: str
+    created_at: datetime
+    expires_at: datetime
+    consumed_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class PairingTokensPublic(SQLModel):
+    data: list[PairingTokenPublic]
+    count: int
+
+
+class PairingRedeemRequest(SQLModel):
+    token: str = Field(min_length=1, max_length=256)
+
+
+class PairingAuditLog(SQLModel, table=True):
+    __tablename__ = "pairing_audit_log"
+    __table_args__ = (
+        Index(
+            "uq_pairing_audit_expire_token",
+            "token_id",
+            unique=True,
+            postgresql_where=text("event = 'pairing.expire' AND token_id IS NOT NULL"),
+        ),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    event: str = Field(index=True, max_length=32)
+    actor_user_id: uuid.UUID | None = Field(
+        default=None, foreign_key="user.id", ondelete="SET NULL", index=True
+    )
+    # Deliberately no foreign key: the audit trail outlives token cleanup.
+    token_id: uuid.UUID | None = Field(default=None, index=True)
+    reason: str | None = Field(default=None, max_length=64)
+    ip_address: str | None = Field(default=None, max_length=64)
+    user_agent: str | None = Field(default=None, max_length=255)
+    created_at: datetime = Field(default_factory=get_datetime_utc, index=True)
+
+
+class PairingAuditLogPublic(SQLModel):
+    id: uuid.UUID
+    event: str
+    token_id: uuid.UUID | None = None
+    reason: str | None = None
+    ip_address: str | None = None
+    created_at: datetime
+
+
+class PairingAuditLogsPublic(SQLModel):
+    data: list[PairingAuditLogPublic]
+    count: int
+
+
+# ────────────────────────────────────────────────────────────
 # Filaments
 # ────────────────────────────────────────────────────────────
 class FilamentBase(SQLModel):

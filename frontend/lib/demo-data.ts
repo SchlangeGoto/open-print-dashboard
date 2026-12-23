@@ -33,6 +33,8 @@ type DemoSpool = {
   source?: string | null;
   active: boolean;
   printer_id?: string | null;
+  ams_id?: number | null;
+  tray_id?: number | null;
   price_per_kg: number;
   purchased_at: string;
   created_at: string;
@@ -304,6 +306,8 @@ export const DEMO_SPOOLS: DemoSpool[] = [
     remaining_g: 820,
     active: true,
     printer_id: "0000000a-0000-4000-8000-000000000002",
+    ams_id: 0,
+    tray_id: 0,
     price_per_kg: 24.99,
     purchased_at: isoDaysAgo(250, 12, 0),
     created_at: isoDaysAgo(250, 12, 0),
@@ -329,6 +333,8 @@ export const DEMO_SPOOLS: DemoSpool[] = [
     remaining_g: 380,
     active: true,
     printer_id: "0000000a-0000-4000-8000-000000000001",
+    ams_id: -1,
+    tray_id: 0,
     price_per_kg: 24.99,
     purchased_at: isoDaysAgo(220, 12, 0),
     created_at: isoDaysAgo(220, 12, 0),

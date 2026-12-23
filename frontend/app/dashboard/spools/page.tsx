@@ -53,7 +53,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SpoolIndicator } from "@/components/ui/SpoolIndicator";
-import { formatDate, formatWeight } from "@/lib/utils";
+import { formatDate, formatTraySlot, formatWeight } from "@/lib/utils";
 import LoadSpoolModal from "@/components/modals/LoadSpoolModal";
 import SpoolModal from "@/components/modals/SpoolModal";
 
@@ -303,6 +303,10 @@ export default function SpoolsPage() {
                       <Badge variant="success">
                         <Check className="size-2.5" /> Active
                       </Badge>
+                    ) : s.printer_id ? (
+                      <Badge variant="secondary">
+                        <Zap className="size-2.5" /> Loaded
+                      </Badge>
                     ) : (
                       <Badge variant="secondary">
                         <Archive className="size-2.5" /> Stored
@@ -310,6 +314,11 @@ export default function SpoolsPage() {
                     )}
                     {unknown ? (
                       <Badge variant="warning">Weight unknown</Badge>
+                    ) : null}
+                    {formatTraySlot(s.ams_id, s.tray_id) ? (
+                      <Badge variant="outline">
+                        {formatTraySlot(s.ams_id, s.tray_id)}
+                      </Badge>
                     ) : null}
                   </div>
 
@@ -369,6 +378,9 @@ export default function SpoolsPage() {
                         Loaded on{" "}
                         {printers.find((printer) => printer.id === s.printer_id)
                           ?.name ?? "printer"}
+                        {formatTraySlot(s.ams_id, s.tray_id)
+                          ? ` · ${formatTraySlot(s.ams_id, s.tray_id)}`
+                          : ""}
                       </p>
                     ) : null}
                   </div>
@@ -414,7 +426,7 @@ export default function SpoolsPage() {
                       setLoadingSpool(s);
                     }}
                   >
-                    <Zap /> {s.active ? "Move Spool" : "Load Spool"}
+                    <Zap /> {s.printer_id ? "Move Spool" : "Load Spool"}
                   </Button>
                 </CardContent>
               </Card>

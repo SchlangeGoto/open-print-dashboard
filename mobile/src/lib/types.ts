@@ -81,6 +81,8 @@ export interface Spool {
   id: string;
   filament_id: string | null;
   printer_id: string | null;
+  ams_id?: number | null;
+  tray_id?: number | null;
   total_weight_g: number;
   remaining_g: number;
   remaining_unknown: boolean;

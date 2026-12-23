@@ -16,7 +16,6 @@ from app.models import (
     FilamentUpdate,
     Message,
     Spool,
-    SpoolPublic,
     SpoolsPublic,
 )
 
@@ -94,7 +93,8 @@ def read_filament_spools(filament_id: uuid.UUID, session: SessionDep) -> Any:
         raise HTTPException(status_code=404, detail="Filament not found")
     spools = session.exec(select(Spool).where(Spool.filament_id == filament_id)).all()
     return SpoolsPublic(
-        data=[SpoolPublic.model_validate(s) for s in spools], count=len(spools)
+        data=crud.spools_public(session=session, spools=list(spools)),
+        count=len(spools),
     )
 
 

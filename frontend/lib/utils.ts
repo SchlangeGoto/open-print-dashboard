@@ -41,6 +41,15 @@ export function formatCurrency(amount: number | null | undefined): string {
   return `€${amount.toFixed(2)}`;
 }
 
+export function formatTraySlot(
+  amsId: number | null | undefined,
+  trayId: number | null | undefined,
+): string | null {
+  if (amsId == null || trayId == null) return null;
+  if (amsId < 0) return "External";
+  return `AMS ${amsId + 1} · Slot ${trayId + 1}`;
+}
+
 export function getStatusLabel(status: number | null | undefined): string {
   switch (status) {
     case 1: return "Unknown";

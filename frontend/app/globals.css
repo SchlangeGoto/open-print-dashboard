@@ -214,6 +214,23 @@
   animation: opd-enter var(--motion-slow) var(--motion-ease-out) both;
 }
 
+/* Subtle transform-only page-enter on dashboard route changes so LoadingCrossfade
+   owns the single opacity ramp without double-fading. `backwards` fill drops the
+   animation's transform once it completes, leaving no containing block behind. */
+@keyframes opd-route-enter {
+  from {
+    transform: translateY(6px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.opd-route-enter {
+  animation: opd-route-enter var(--motion-normal) var(--motion-ease-out)
+    backwards;
+}
+
 .opd-fade {
   animation: opd-fade var(--motion-normal) var(--motion-ease-out) both;
 }
@@ -224,6 +241,58 @@
 
 .opd-crossfade-out {
   animation: opd-crossfade-out var(--motion-normal) var(--motion-ease-out) both;
+}
+
+/* Sliding sidebar active pill. Only transform/opacity are ever transitioned;
+   the height is set once from the active item and never animated. */
+.opd-sidebar-pill {
+  transition:
+    transform var(--motion-normal) var(--motion-ease-out),
+    opacity var(--motion-fast) var(--motion-ease-out);
+  will-change: transform;
+}
+
+/* On desktop the sliding pill replaces the static active background. Mobile
+   sheets do not render the pill and keep the static active highlight. */
+[data-active-pill="true"] [data-slot="sidebar-menu-button"][data-active],
+[data-active-pill="true"] [data-slot="sidebar-menu-button"][data-active]:hover {
+  background-color: transparent;
+}
+
+/* One-shot settle for a newly saved/loaded card: subtle scale-in plus an
+   accent ring overlay that fades out. */
+@keyframes opd-item-settle {
+  from {
+    transform: scale(0.985);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes opd-item-settle-ring {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.opd-item-settled {
+  animation: opd-item-settle var(--motion-slow) var(--motion-ease-out) backwards;
+}
+
+.opd-item-settled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--primary) 65%, transparent);
+  opacity: 0;
+  animation: opd-item-settle-ring var(--motion-slow) var(--motion-ease-out) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -237,9 +306,20 @@
   }
 
   .opd-enter,
+  .opd-route-enter,
   .opd-fade,
   .opd-crossfade-in,
-  .opd-crossfade-out {
+  .opd-crossfade-out,
+  .opd-item-settled,
+  .opd-item-settled::after {
     animation: none;
+  }
+
+  .opd-sidebar-pill {
+    transition: none;
+  }
+
+  .opd-item-settled::after {
+    opacity: 0;
   }
 }

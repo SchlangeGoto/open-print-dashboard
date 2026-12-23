@@ -32,6 +32,52 @@ async function expectNoHorizontalOverflow(page: Page) {
     .toBeLessThanOrEqual(1);
 }
 
+type SettleWatch = {
+  __settledSeen?: boolean;
+  __settledAnimation?: string;
+  __settledRingOpacity?: string;
+  __stopSettleObserver?: () => void;
+};
+
+// Records the transient settled state even when a dialog close animation
+// hides the transition window from a normal locator poll.
+async function watchSettled(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as SettleWatch;
+    w.__stopSettleObserver?.();
+    w.__settledSeen = false;
+    w.__settledAnimation = undefined;
+    w.__settledRingOpacity = undefined;
+    const record = () => {
+      const el = document.querySelector('[data-motion="settled"]');
+      if (!el) return;
+      w.__settledSeen = true;
+      w.__settledAnimation = getComputedStyle(el).animationName;
+      w.__settledRingOpacity = getComputedStyle(el, "::after").opacity;
+    };
+    const observer = new MutationObserver(record);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "data-motion"],
+    });
+    w.__stopSettleObserver = () => observer.disconnect();
+    record();
+  });
+}
+
+async function readSettled(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as SettleWatch;
+    return {
+      seen: w.__settledSeen === true,
+      animation: w.__settledAnimation,
+      ringOpacity: w.__settledRingOpacity,
+    };
+  });
+}
+
 async function expectWithinViewport(
   locator: Locator,
   viewport: PhoneViewport,
@@ -560,6 +606,254 @@ test.describe("motion and charts", () => {
       expect(barBox).not.toBeNull();
       expect(barBox!.width).toBeGreaterThan(0);
       await expect.poll(async () => overlay.count()).toBe(0);
+    });
+  }
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`sidebar active pill moves and route enters cleanly with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/dashboard");
+      await expect(
+        page.getByRole("heading", { name: "Dashboard", level: 1 }),
+      ).toBeVisible();
+
+      const pill = page.locator('[data-slot="sidebar-active-pill"]');
+      const activeLink = page.locator(
+        '[data-slot="sidebar-menu-button"][data-active]',
+      );
+      await expect(pill).toBeVisible();
+      await expect(activeLink).toHaveCount(1);
+
+      const pillBoxBefore = await pill.boundingBox();
+      const activeBoxBefore = await activeLink.boundingBox();
+      expect(pillBoxBefore).not.toBeNull();
+      expect(activeBoxBefore).not.toBeNull();
+      expect(
+        Math.abs(pillBoxBefore!.y - activeBoxBefore!.y),
+      ).toBeLessThanOrEqual(1);
+      const initialTransform = await pill.evaluate(
+        (el) => getComputedStyle(el).transform,
+      );
+
+      const spoolsLink = page
+        .locator('[data-slot="sidebar-menu"]')
+        .getByRole("link", { name: "Spools", exact: true });
+      await spoolsLink.click();
+      await expect(page).toHaveURL(/\/dashboard\/spools\/?$/);
+      await expect(
+        page.getByRole("heading", { name: "Spools", level: 1 }),
+      ).toBeVisible();
+      await expect(spoolsLink).toHaveAttribute("data-active", "");
+
+      await expect
+        .poll(async () => {
+          const box = await pill.boundingBox();
+          const linkBox = await spoolsLink.boundingBox();
+          if (!box || !linkBox) return 999;
+          return Math.abs(box.y - linkBox.y);
+        })
+        .toBeLessThanOrEqual(1);
+
+      const pillBoxAfter = await pill.boundingBox();
+      expect(pillBoxAfter).not.toBeNull();
+      expect(pillBoxAfter!.y).toBeGreaterThan(pillBoxBefore!.y + 1);
+      const movedTransform = await pill.evaluate(
+        (el) => getComputedStyle(el).transform,
+      );
+      expect(movedTransform).not.toBe(initialTransform);
+
+      const pillTransition = await pill.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { property: style.transitionProperty, duration: style.transitionDuration };
+      });
+      if (reducedMotion === "reduce") {
+        expect(pillTransition.property).toBe("none");
+      } else {
+        expect(pillTransition.property).toBe("transform, opacity");
+      }
+
+      // The desktop active button relies on the pill, not a duplicate fill.
+      const activeBackground = await spoolsLink.evaluate(
+        (el) => getComputedStyle(el).backgroundColor,
+      );
+      expect(["rgba(0, 0, 0, 0)", "transparent"]).toContain(activeBackground);
+
+      const routeEnter = page.locator('[data-slot="route-enter"]');
+      await expect(routeEnter).toHaveCount(1);
+      await expect
+        .poll(async () =>
+          routeEnter.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { opacity: style.opacity, transform: style.transform };
+          }),
+        )
+        .toMatchObject({ opacity: "1", transform: "none" });
+      if (reducedMotion === "reduce") {
+        const animationName = await routeEnter.evaluate(
+          (el) => getComputedStyle(el).animationName,
+        );
+        expect(animationName).toBe("none");
+      }
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`creating and loading a spool settles on final values with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/dashboard/spools");
+      await expect(
+        page.getByRole("heading", { name: "Spools", level: 1 }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Add Spool" }).click();
+      const formDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(formDialog).toBeVisible();
+      await formDialog.locator("#remaining").fill("742");
+      await watchSettled(page);
+      await formDialog.getByRole("button", { name: "Create" }).click();
+      await expect(formDialog).toBeHidden();
+
+      const createdCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: "742 g" });
+      await expect(createdCard).toHaveCount(1);
+      await expect(createdCard).toContainText("742 g");
+
+      const fill = createdCard.locator("[data-spool-fill]");
+      await expect(fill).toHaveAttribute("data-fill-pct", "74");
+      const circle = fill.locator("[data-spool-fill-circle]");
+      await expect
+        .poll(async () => Number(await circle.getAttribute("r")))
+        .toBeCloseTo(18 + 22 * 0.74, 0);
+
+      const layoutBefore = await createdCard.first().evaluate((el) => {
+        const card = el as HTMLElement;
+        return {
+          width: card.offsetWidth,
+          height: card.offsetHeight,
+          top: card.offsetTop,
+        };
+      });
+
+      await expect(page.locator('[data-motion="settled"]')).toHaveCount(0, {
+        timeout: 3_000,
+      });
+      const savedSettle = await readSettled(page);
+      expect(savedSettle.seen).toBe(true);
+      if (reducedMotion === "reduce") {
+        expect(savedSettle.animation).toBe("none");
+        expect(savedSettle.ringOpacity).toBe("0");
+      } else {
+        expect(savedSettle.animation).toBe("opd-item-settle");
+      }
+      await expect
+        .poll(async () =>
+          createdCard.first().evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { opacity: style.opacity, transform: style.transform };
+          }),
+        )
+        .toMatchObject({ opacity: "1", transform: "none" });
+      const layoutAfter = await createdCard.first().evaluate((el) => {
+        const card = el as HTMLElement;
+        return {
+          width: card.offsetWidth,
+          height: card.offsetHeight,
+          top: card.offsetTop,
+        };
+      });
+      expect(layoutAfter).toEqual(layoutBefore);
+
+      await watchSettled(page);
+      await createdCard.getByRole("button", { name: "Load Spool" }).click();
+      const loadDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(loadDialog).toBeVisible();
+      await loadDialog.getByRole("button", { name: "Load spool" }).click();
+      await expect(loadDialog).toBeHidden();
+
+      await expect(createdCard).toContainText("Active");
+      await expect(createdCard).toContainText("Loaded on");
+      await expect(createdCard.locator("[data-spool-fill]")).toHaveAttribute(
+        "data-fill-pct",
+        "74",
+      );
+      await expect(
+        createdCard.getByRole("button", { name: "Move Spool" }),
+      ).toBeVisible();
+      await expect(page.locator('[data-motion="settled"]')).toHaveCount(0, {
+        timeout: 3_000,
+      });
+      const loadedSettle = await readSettled(page);
+      expect(loadedSettle.seen).toBe(true);
+      if (reducedMotion === "reduce") {
+        expect(loadedSettle.animation).toBe("none");
+        expect(loadedSettle.ringOpacity).toBe("0");
+      } else {
+        expect(loadedSettle.animation).toBe("opd-item-settle");
+      }
+      await expect
+        .poll(async () =>
+          createdCard.first().evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { opacity: style.opacity, transform: style.transform };
+          }),
+        )
+        .toMatchObject({ opacity: "1", transform: "none" });
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`saving a filament settles on final values with reducedMotion=${reducedMotion}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/dashboard/filaments");
+      await expect(
+        page.getByRole("heading", { name: "Filaments", level: 1 }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Add Filament" }).click();
+      const formDialog = page.locator('[data-slot="dialog-content"]');
+      await expect(formDialog).toBeVisible();
+      await formDialog.locator("#brand").fill("Motion Lab");
+      await formDialog.locator("#color-name").fill("Motion Teal");
+      await watchSettled(page);
+      await formDialog.getByRole("button", { name: "Create" }).click();
+      await expect(formDialog).toBeHidden();
+
+      const createdCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: "Motion Teal" });
+      await expect(createdCard).toHaveCount(1);
+      await expect(createdCard).toContainText("Motion Teal");
+      await expect(createdCard).toContainText("Motion Lab");
+
+      await expect(page.locator('[data-motion="settled"]')).toHaveCount(0, {
+        timeout: 3_000,
+      });
+      const savedSettle = await readSettled(page);
+      expect(savedSettle.seen).toBe(true);
+      if (reducedMotion === "reduce") {
+        expect(savedSettle.animation).toBe("none");
+        expect(savedSettle.ringOpacity).toBe("0");
+      } else {
+        expect(savedSettle.animation).toBe("opd-item-settle");
+      }
+      await expect
+        .poll(async () =>
+          createdCard.first().evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { opacity: style.opacity, transform: style.transform };
+          }),
+        )
+        .toMatchObject({ opacity: "1", transform: "none" });
+      await expectNoHorizontalOverflow(page);
     });
   }
 });

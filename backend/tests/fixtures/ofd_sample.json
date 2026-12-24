@@ -1,0 +1,1406 @@
+{
+  "version": "fixture",
+  "generated_at": "2026-01-01T00:00:00Z",
+  "license": "MIT",
+  "attribution": {
+    "text": "Filament data from the Open Filament Database (https://openfilamentdatabase.org). Missing or wrong filament? Add it at https://openfilamentdatabase.org",
+    "guide": "https://github.com/SimplyPrint/open-filament-database/blob/main/ATTRIBUTION.md",
+    "contribute": "https://openfilamentdatabase.org",
+    "license_url": "https://github.com/SimplyPrint/open-filament-database/blob/main/LICENSE",
+    "maintained_by": {
+      "name": "SimplyPrint",
+      "url": "https://simplyprint.io"
+    }
+  },
+  "brands": [
+    {
+      "uuid": "43be9ea2-7669-418f-81cb-cd54a408799c",
+      "id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "name": "Bambu Lab",
+      "slug": "bambu_lab",
+      "origin": "CN"
+    },
+    {
+      "uuid": "236d14ba-9d64-4914-973a-d9ad66402806",
+      "id": "ae5fbaa1-8427-5602-89d4-1c7dc82359f6",
+      "name": "Hatchbox",
+      "slug": "hatchbox",
+      "origin": "US"
+    },
+    {
+      "uuid": "a69755dd-96a3-42f6-8b90-dfcca48d187e",
+      "id": "1d35f140-7cba-5fa4-9bb6-9e3eb2fd95c6",
+      "name": "SUNLU",
+      "slug": "sunlu",
+      "origin": "CN"
+    }
+  ],
+  "materials": [
+    {
+      "uuid": "2b3ee592-328e-4f81-819d-b28815d1c87a",
+      "id": "4a487d4e-c785-5813-aa93-227dca8103c3",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material": "ABS",
+      "slug": "ABS",
+      "material_class": "FFF"
+    },
+    {
+      "uuid": "21c00e93-a5d1-4a90-a7c2-60769fd1a771",
+      "id": "0738418c-f15b-502c-93a3-ef8286a0d52e",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material": "PETG",
+      "slug": "PETG",
+      "material_class": "FFF"
+    },
+    {
+      "uuid": "5e0ff545-c54e-4cb2-bfb2-14b9e18a4d21",
+      "id": "2c3d268f-2e94-5fdd-b6e8-692daa32fceb",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material": "PLA",
+      "slug": "PLA",
+      "material_class": "FFF"
+    },
+    {
+      "uuid": "6593d8dd-72b0-4b3a-b67d-8c5ec2f002b8",
+      "id": "a923977b-21a4-54ea-9ec9-762cd02507f4",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material": "PVA",
+      "slug": "PVA",
+      "material_class": "FFF"
+    },
+    {
+      "uuid": "1ead52de-6a33-446f-b094-145ec3f44edc",
+      "id": "7beef07a-2421-5a4c-9f5e-e558f49d5c7e",
+      "brand_id": "ae5fbaa1-8427-5602-89d4-1c7dc82359f6",
+      "material": "PLA",
+      "slug": "PLA",
+      "material_class": "FFF"
+    },
+    {
+      "uuid": "5edd6014-6037-4924-8377-3dbb1c84032d",
+      "id": "35381b57-f7f8-5a98-ada3-3acf2e16d4bc",
+      "brand_id": "1d35f140-7cba-5fa4-9bb6-9e3eb2fd95c6",
+      "material": "PLA",
+      "slug": "PLA",
+      "material_class": "FFF"
+    }
+  ],
+  "filaments": [
+    {
+      "uuid": "ad4bca77-da39-4b75-a4c6-4562e46cfdb4",
+      "id": "0b790ca0-3959-58b8-9635-dae5267d1c37",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "4a487d4e-c785-5813-aa93-227dca8103c3",
+      "name": "ABS",
+      "slug": "abs",
+      "material": "ABS",
+      "density": 1.05,
+      "diameter_tolerance": 0.03,
+      "min_print_temperature": 240,
+      "max_print_temperature": 270,
+      "min_bed_temperature": 80,
+      "max_bed_temperature": 100,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFB99",
+          "id": "GFB00",
+          "profile_name": "Bambu ABS"
+        },
+        "orcaslicer": {
+          "generic_id": "OFY9muEs",
+          "id": "OFhuaUQB",
+          "profile_name": "Bambu ABS"
+        },
+        "elegooslicer": {
+          "generic_id": "GFB99",
+          "id": "GFB99",
+          "profile_name": "Bambu ABS"
+        },
+        "crealityprint": {
+          "generic_id": "GFB99",
+          "id": "GFB00",
+          "profile_name": "Bambu ABS"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFB99",
+          "id": "GFB99",
+          "profile_name": "Bambu ABS"
+        },
+        "qidistudio": {
+          "id": "GFB99",
+          "profile_name": "Bambu ABS"
+        }
+      }
+    },
+    {
+      "uuid": "2569a611-3056-47a0-bf68-e2abfe2a1819",
+      "id": "7127f133-b282-5aef-8f54-fb5774cd835b",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "4a487d4e-c785-5813-aa93-227dca8103c3",
+      "name": "ABS-GF",
+      "slug": "abs_gf",
+      "material": "ABS",
+      "density": 1.08,
+      "diameter_tolerance": 0.03,
+      "min_print_temperature": 240,
+      "max_print_temperature": 280,
+      "min_bed_temperature": 80,
+      "max_bed_temperature": 100,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFB99",
+          "id": "GFB50",
+          "profile_name": "Bambu ABS-GF"
+        },
+        "orcaslicer": {
+          "generic_id": "OFY9muEs",
+          "id": "OFknl9Iz",
+          "profile_name": "Bambu ABS-GF"
+        },
+        "elegooslicer": {
+          "generic_id": "GFB99",
+          "id": "GFB50",
+          "profile_name": "Bambu ABS-GF"
+        },
+        "crealityprint": {
+          "generic_id": "GFB99",
+          "id": "GFB50",
+          "profile_name": "Bambu ABS-GF"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFB99",
+          "id": "GFB50",
+          "profile_name": "Bambu ABS-GF"
+        }
+      }
+    },
+    {
+      "uuid": "a12dbbe2-8302-44c2-b7e8-cae6347d5cf3",
+      "id": "df6d0b14-a51d-5017-ac68-01edfb4de8b7",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "0738418c-f15b-502c-93a3-ef8286a0d52e",
+      "name": "PETG HF",
+      "slug": "hf",
+      "material": "PETG",
+      "density": 1.28,
+      "diameter_tolerance": 0.03,
+      "min_print_temperature": 230,
+      "max_print_temperature": 260,
+      "min_bed_temperature": 65,
+      "max_bed_temperature": 75,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFG99",
+          "id": "GFG02",
+          "profile_name": "Bambu PETG HF"
+        },
+        "orcaslicer": {
+          "generic_id": "OFYPdQJh",
+          "id": "OFovEIbw",
+          "profile_name": "Bambu PETG HF"
+        },
+        "elegooslicer": {
+          "generic_id": "GFG99",
+          "id": "GFG02",
+          "profile_name": "Bambu PETG HF"
+        },
+        "crealityprint": {
+          "generic_id": "GFG99",
+          "id": "GFG02",
+          "profile_name": "Bambu PETG HF"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFG99",
+          "id": "GFG02",
+          "profile_name": "Bambu PETG HF"
+        }
+      }
+    },
+    {
+      "uuid": "7aaea8e5-c6c2-4858-87b3-7d2c64aa9bdd",
+      "id": "ce414bd4-ea08-58c5-97f0-0396d2aedb47",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "2c3d268f-2e94-5fdd-b6e8-692daa32fceb",
+      "name": "PLA Basic",
+      "slug": "basic",
+      "material": "PLA",
+      "density": 1.24,
+      "diameter_tolerance": 0.03,
+      "min_print_temperature": 190,
+      "max_print_temperature": 230,
+      "min_bed_temperature": 35,
+      "max_bed_temperature": 45,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFL99",
+          "id": "GFA00",
+          "profile_name": "Bambu PLA Basic"
+        },
+        "orcaslicer": {
+          "generic_id": "OFDSrzZ8",
+          "id": "OFoiVqVM",
+          "profile_name": "Bambu PLA Basic"
+        },
+        "elegooslicer": {
+          "generic_id": "GFL99",
+          "id": "GFA00",
+          "profile_name": "Bambu PLA Basic"
+        },
+        "crealityprint": {
+          "generic_id": "GFL99",
+          "id": "GFA00",
+          "profile_name": "Bambu PLA Basic"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFL99",
+          "id": "GFA00",
+          "profile_name": "Bambu PLA Basic"
+        }
+      }
+    },
+    {
+      "uuid": "9bee6ab3-52b9-4069-a7ed-e64b902b9edf",
+      "id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "2c3d268f-2e94-5fdd-b6e8-692daa32fceb",
+      "name": "PLA Matte",
+      "slug": "matte",
+      "material": "PLA",
+      "density": 1.31,
+      "diameter_tolerance": 0.03,
+      "min_print_temperature": 190,
+      "max_print_temperature": 230,
+      "min_bed_temperature": 35,
+      "max_bed_temperature": 45,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFL99",
+          "id": "GFA01",
+          "profile_name": "Bambu PLA Matte"
+        },
+        "orcaslicer": {
+          "generic_id": "OFDSrzZ8",
+          "id": "OFXIbw5D",
+          "profile_name": "Bambu PLA Matte"
+        },
+        "elegooslicer": {
+          "generic_id": "GFL99",
+          "id": "GFA01",
+          "profile_name": "Bambu PLA Matte"
+        },
+        "crealityprint": {
+          "generic_id": "GFL99",
+          "id": "GFA01",
+          "profile_name": "Bambu PLA Matte"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFL99",
+          "id": "GFA01",
+          "profile_name": "Bambu PLA Matte"
+        }
+      }
+    },
+    {
+      "uuid": "e313eb35-4f31-410d-88a0-285ef01a45ed",
+      "id": "118586c4-41dc-5ca4-9803-b77dcd2ec019",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "a923977b-21a4-54ea-9ec9-762cd02507f4",
+      "name": "Support for ABS",
+      "slug": "for_abs",
+      "material": "PVA",
+      "density": 1.16,
+      "diameter_tolerance": 0.05,
+      "min_print_temperature": 240,
+      "max_print_temperature": 270,
+      "min_bed_temperature": 80,
+      "max_bed_temperature": 100,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFS99",
+          "id": "GFS06",
+          "profile_name": "Bambu Support for ABS"
+        },
+        "orcaslicer": {
+          "generic_id": "OFDvXujf",
+          "id": "OFf6mfQO",
+          "profile_name": "Bambu Support for ABS"
+        },
+        "elegooslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS06",
+          "profile_name": "Bambu Support for ABS"
+        },
+        "crealityprint": {
+          "generic_id": "GFS99",
+          "id": "GFS06",
+          "profile_name": "Bambu Support for ABS"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS06",
+          "profile_name": "Bambu Support for ABS"
+        }
+      }
+    },
+    {
+      "uuid": "47c9b823-b41e-4cab-b507-6788dee967c7",
+      "id": "45f778ae-3ac8-5e93-a52a-d77adabf5593",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "a923977b-21a4-54ea-9ec9-762cd02507f4",
+      "name": "Support for PLA",
+      "slug": "for_pla",
+      "material": "PVA",
+      "density": 1.33,
+      "diameter_tolerance": 0.05,
+      "min_print_temperature": 220,
+      "max_print_temperature": 230,
+      "min_bed_temperature": 35,
+      "max_bed_temperature": 45,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFS99",
+          "id": "GFS02",
+          "profile_name": "Bambu Support For PLA"
+        },
+        "orcaslicer": {
+          "generic_id": "OFDvXujf",
+          "id": "OFAnyRUI",
+          "profile_name": "Bambu Support For PLA"
+        },
+        "elegooslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS02",
+          "profile_name": "Bambu Support For PLA"
+        },
+        "crealityprint": {
+          "generic_id": "GFS99",
+          "id": "GFS02",
+          "profile_name": "Bambu Support For PLA"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS02",
+          "profile_name": "Bambu Support For PLA"
+        }
+      }
+    },
+    {
+      "uuid": "04adc505-4a61-4b9b-802f-116b9e0fd89e",
+      "id": "2ca420bf-357e-553f-ab9d-d1178b9cab0f",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "a923977b-21a4-54ea-9ec9-762cd02507f4",
+      "name": "Support for PLA/PETG",
+      "slug": "for_pla_petg",
+      "material": "PVA",
+      "density": 1.28,
+      "diameter_tolerance": 0.05,
+      "min_print_temperature": 190,
+      "max_print_temperature": 240,
+      "min_bed_temperature": 35,
+      "max_bed_temperature": 60,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFS99",
+          "id": "GFS05",
+          "profile_name": "Bambu Support For PLA/PETG"
+        },
+        "orcaslicer": {
+          "generic_id": "OFDvXujf",
+          "id": "OFIfnzxC",
+          "profile_name": "Bambu Support For PLA/PETG"
+        },
+        "elegooslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS05",
+          "profile_name": "Bambu Support For PLA/PETG"
+        },
+        "crealityprint": {
+          "generic_id": "GFS99",
+          "id": "GFS05",
+          "profile_name": "Bambu Support For PLA/PETG"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS05",
+          "profile_name": "Bambu Support For PLA/PETG"
+        }
+      }
+    },
+    {
+      "uuid": "78301251-ceb8-4c84-88fe-7a3d82a8e769",
+      "id": "8c9fd497-f475-5737-9a11-81def19dea52",
+      "brand_id": "1547b0a0-39fc-5114-bb7b-a6dfc2013bf7",
+      "material_id": "a923977b-21a4-54ea-9ec9-762cd02507f4",
+      "name": "PVA",
+      "slug": "pva",
+      "material": "PVA",
+      "density": 1.27,
+      "diameter_tolerance": 0.03,
+      "min_print_temperature": 220,
+      "max_print_temperature": 250,
+      "min_bed_temperature": 35,
+      "max_bed_temperature": 45,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFS99",
+          "id": "GFS04",
+          "profile_name": "Bambu PVA"
+        },
+        "orcaslicer": {
+          "generic_id": "OFDvXujf",
+          "id": "OFzyIxba",
+          "profile_name": "Bambu PVA"
+        },
+        "elegooslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS04",
+          "profile_name": "Bambu PVA"
+        },
+        "crealityprint": {
+          "generic_id": "GFS99",
+          "id": "GFS04",
+          "profile_name": "Bambu PVA"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFS99",
+          "id": "GFS04",
+          "profile_name": "Bambu PVA"
+        }
+      }
+    },
+    {
+      "uuid": "9e6d0282-4e14-4f45-ae77-0f6072388b57",
+      "id": "282b79a1-6e18-5326-842a-5f9e41305620",
+      "brand_id": "ae5fbaa1-8427-5602-89d4-1c7dc82359f6",
+      "material_id": "7beef07a-2421-5a4c-9f5e-e558f49d5c7e",
+      "name": "PLA Matte",
+      "slug": "matte",
+      "material": "PLA",
+      "density": 1.25,
+      "diameter_tolerance": 0.03,
+      "min_print_temperature": 210,
+      "max_print_temperature": 230,
+      "min_bed_temperature": 50,
+      "max_bed_temperature": 70,
+      "discontinued": false
+    },
+    {
+      "uuid": "1738fbf1-62a7-4f02-b08e-aa5dcbca353c",
+      "id": "09954a32-d77e-5084-9397-c76462ffcc0f",
+      "brand_id": "1d35f140-7cba-5fa4-9bb6-9e3eb2fd95c6",
+      "material_id": "35381b57-f7f8-5a98-ada3-3acf2e16d4bc",
+      "name": "PLA+",
+      "slug": "pla+",
+      "material": "PLA",
+      "density": 1.21,
+      "diameter_tolerance": 0.02,
+      "min_print_temperature": 205,
+      "max_print_temperature": 245,
+      "min_bed_temperature": 50,
+      "max_bed_temperature": 60,
+      "discontinued": false,
+      "slicer_settings": {
+        "bambustudio": {
+          "generic_id": "GFL99",
+          "id": "GFSNL03",
+          "profile_name": "SUNLU PLA+"
+        },
+        "orcaslicer": {
+          "generic_id": "OFDSrzZ8",
+          "id": "OFMUWNkp",
+          "profile_name": "SUNLU PLA+"
+        },
+        "elegooslicer": {
+          "generic_id": "GFL99",
+          "id": "GFSNL03",
+          "profile_name": "SUNLU PLA+"
+        },
+        "crealityprint": {
+          "generic_id": "GFL99",
+          "id": "GFSNL03",
+          "profile_name": "SUNLU PLA+"
+        },
+        "anycubicslicer": {
+          "generic_id": "GFL99",
+          "id": "GFSNL03",
+          "profile_name": "SUNLU PLA+"
+        }
+      }
+    }
+  ],
+  "variants": [
+    {
+      "uuid": "6f600044-430a-4ead-9496-95ae8f029541",
+      "id": "0621fb5a-c11d-5962-a42d-3e52e4bbbc17",
+      "filament_id": "0b790ca0-3959-58b8-9635-dae5267d1c37",
+      "name": "Black",
+      "slug": "black",
+      "color_hex": "#000000",
+      "discontinued": false,
+      "traits": {
+        "filtration_recommended": true
+      }
+    },
+    {
+      "uuid": "92e5590b-a569-407b-9cc6-2b8555f94e94",
+      "id": "34eac5b9-4490-55bd-91f2-a7ae5f6d6009",
+      "filament_id": "0b790ca0-3959-58b8-9635-dae5267d1c37",
+      "name": "White",
+      "slug": "white",
+      "color_hex": "#FFFFFF",
+      "discontinued": false,
+      "traits": {
+        "filtration_recommended": true
+      }
+    },
+    {
+      "uuid": "621fdbef-1451-4530-9884-2e4e0ef0eb2d",
+      "id": "312ca90a-0f98-5801-a61a-e998dd6486a7",
+      "filament_id": "7127f133-b282-5aef-8f54-fb5774cd835b",
+      "name": "Black",
+      "slug": "black",
+      "color_hex": "#000000",
+      "discontinued": false,
+      "traits": {
+        "abrasive": true,
+        "filtration_recommended": true,
+        "contains_glass_fiber": true
+      }
+    },
+    {
+      "uuid": "6c3c72f0-4024-431a-b54a-6286d299c6e5",
+      "id": "208b072c-070f-5e83-bcf7-37d4b5825cdc",
+      "filament_id": "7127f133-b282-5aef-8f54-fb5774cd835b",
+      "name": "White",
+      "slug": "white",
+      "color_hex": "#FFFFFF",
+      "discontinued": false,
+      "traits": {
+        "abrasive": true,
+        "filtration_recommended": true,
+        "contains_glass_fiber": true
+      }
+    },
+    {
+      "uuid": "6c00c472-b8bb-478d-80e4-54772380bcef",
+      "id": "0d643cbe-6e05-5b31-8780-d769bdee186a",
+      "filament_id": "df6d0b14-a51d-5017-ac68-01edfb4de8b7",
+      "name": "Black",
+      "slug": "black",
+      "color_hex": "#000000",
+      "discontinued": true,
+      "traits": {
+        "high_flow": true
+      }
+    },
+    {
+      "uuid": "70eee7c1-9bef-4e08-9b28-2fc98820900e",
+      "id": "72494f1a-68f7-5222-9a06-ec865fed4a8d",
+      "filament_id": "df6d0b14-a51d-5017-ac68-01edfb4de8b7",
+      "name": "White",
+      "slug": "white",
+      "color_hex": "#FFFFFF",
+      "discontinued": false,
+      "traits": {
+        "high_flow": true
+      }
+    },
+    {
+      "uuid": "23903c7e-5930-4389-a56f-2b6a1d33afc7",
+      "id": "0cc8aa86-1b07-5ce5-840e-fd548517e5bd",
+      "filament_id": "ce414bd4-ea08-58c5-97f0-0396d2aedb47",
+      "name": "Bambu Green",
+      "slug": "bambu_green",
+      "color_hex": "#00AE42",
+      "discontinued": false
+    },
+    {
+      "uuid": "cca3550f-7ce2-479c-8872-591b240e8026",
+      "id": "aded22a6-aebc-5a32-b4b9-daf91decfee0",
+      "filament_id": "ce414bd4-ea08-58c5-97f0-0396d2aedb47",
+      "name": "Black",
+      "slug": "black",
+      "color_hex": "#000000",
+      "discontinued": false
+    },
+    {
+      "uuid": "63523d9c-97b4-42c4-a914-87db19d5b9e7",
+      "id": "a5fb7459-c7e2-5c93-accf-e73654c67551",
+      "filament_id": "ce414bd4-ea08-58c5-97f0-0396d2aedb47",
+      "name": "Blue",
+      "slug": "blue",
+      "color_hex": "#0A2989",
+      "discontinued": false
+    },
+    {
+      "uuid": "f8a4db8c-1541-49ae-a3e3-b7ca44f94f3e",
+      "id": "f30ff2c1-880d-5efa-b3fe-618dc6164245",
+      "filament_id": "ce414bd4-ea08-58c5-97f0-0396d2aedb47",
+      "name": "Jade White",
+      "slug": "jade_white",
+      "color_hex": "#FFFFFF",
+      "discontinued": false
+    },
+    {
+      "uuid": "a03d579e-0af2-44e7-9350-933e7ed78f3b",
+      "id": "02eaa799-16a4-5a41-a641-980f31312c69",
+      "filament_id": "ce414bd4-ea08-58c5-97f0-0396d2aedb47",
+      "name": "Red",
+      "slug": "red",
+      "color_hex": "#C12E1F",
+      "discontinued": false
+    },
+    {
+      "uuid": "0024c41b-3280-487c-a176-1360d66a1809",
+      "id": "c04d2187-44e1-5503-a0ac-fe0c5f598c03",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Ash Gray",
+      "slug": "ash_gray",
+      "color_hex": "#9B9EA0",
+      "discontinued": false
+    },
+    {
+      "uuid": "52e29c5b-5a75-4a06-9ffc-6dae4712a73a",
+      "id": "19bb5153-8654-5eba-ab0c-138b887e8af6",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Charcoal",
+      "slug": "charcoal",
+      "color_hex": "#000000",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "456e1e8e-a355-4122-8489-0dd869543acf",
+      "id": "53fef9a3-5d36-56b7-a7a0-d9f175bc7dba",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Ivory White",
+      "slug": "ivory_white",
+      "color_hex": "#FFFFFF",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "b4a4ab99-e73c-4762-aa08-5a75750f30ee",
+      "id": "09365e5a-5115-5c7e-bf9f-031ced652ba1",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Latte Brown",
+      "slug": "latte_brown",
+      "color_hex": "#D3B7A7",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "badeb8d5-2a31-475c-b9d1-3383d97a7419",
+      "id": "f377d8a3-be05-5f3e-afe2-53f23b590c09",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Lilac purple",
+      "slug": "lilac_purple",
+      "color_hex": "#AE96D4",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "aee2b644-6b14-4666-90bd-1dff007b85fe",
+      "id": "c54cea03-1f46-5b22-99b4-41b384d9a3b7",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Mandarin Orange",
+      "slug": "mandarin_orange",
+      "color_hex": "#F99963",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "0568a3c2-1f38-4b1f-8abd-8180d1cc4dca",
+      "id": "41af1d87-6e32-5a10-85a6-414476cd2cf2",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Sakura Pink",
+      "slug": "sakura_pink",
+      "color_hex": "#E8AFCF",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "ad24646d-f8c1-4e62-8702-a76ee33f57fe",
+      "id": "9801b115-afff-5123-af42-fc05f814f629",
+      "filament_id": "a2bfe033-d88f-54c6-a782-8e7fdfe6099d",
+      "name": "Scarlet Red",
+      "slug": "scarlet_red",
+      "color_hex": "#DE4343",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "a9643ddc-3907-468e-9dc9-ffe889a7e2f0",
+      "id": "45e84f5b-9353-59e5-a3e1-e8d25c4b58c0",
+      "filament_id": "118586c4-41dc-5ca4-9803-b77dcd2ec019",
+      "name": "White",
+      "slug": "white",
+      "color_hex": "#FFFFFF",
+      "discontinued": false
+    },
+    {
+      "uuid": "c6eefeb5-eccc-4b95-8fa1-2d339f995c2c",
+      "id": "cae9c481-17fb-5ff0-8621-65d8bc72e9cc",
+      "filament_id": "45f778ae-3ac8-5e93-a52a-d77adabf5593",
+      "name": "White",
+      "slug": "white",
+      "color_hex": "#FFFFFF",
+      "discontinued": false
+    },
+    {
+      "uuid": "6fe665b5-92af-4ddc-aa29-c32769a9ea6e",
+      "id": "501d628e-c5a8-5431-861a-4e45c18eb1ce",
+      "filament_id": "2ca420bf-357e-553f-ab9d-d1178b9cab0f",
+      "name": "Black",
+      "slug": "black",
+      "color_hex": "#000000",
+      "discontinued": false
+    },
+    {
+      "uuid": "f788d009-6f9d-4509-8714-598d640b1056",
+      "id": "31672f14-a1c8-5cac-9a55-c69a66be8785",
+      "filament_id": "2ca420bf-357e-553f-ab9d-d1178b9cab0f",
+      "name": "Nature",
+      "slug": "nature",
+      "color_hex": "#FFFFFF",
+      "discontinued": false
+    },
+    {
+      "uuid": "f2228053-1a50-420d-8918-4ff964be5072",
+      "id": "3cc57280-63f2-5ec0-b8b5-bc658a4e23ec",
+      "filament_id": "8c9fd497-f475-5737-9a11-81def19dea52",
+      "name": "Clear",
+      "slug": "clear",
+      "color_hex": "#F0F1A8",
+      "discontinued": false,
+      "traits": {
+        "transparent": true,
+        "water_soluble": true
+      }
+    },
+    {
+      "uuid": "e68491af-9239-4eb1-8e00-cbb6d9d623b8",
+      "id": "f95c3a62-91e6-56ef-87dd-9f1baa942d75",
+      "filament_id": "282b79a1-6e18-5326-842a-5f9e41305620",
+      "name": "Terracotta",
+      "slug": "terracotta",
+      "color_hex": "#A46A62",
+      "discontinued": false,
+      "traits": {
+        "matte": true
+      }
+    },
+    {
+      "uuid": "6141d466-b096-47e4-9e20-9eed35e0456d",
+      "id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1",
+      "filament_id": "09954a32-d77e-5084-9397-c76462ffcc0f",
+      "name": "Black",
+      "slug": "black",
+      "color_hex": "#090909",
+      "discontinued": false
+    }
+  ],
+  "sizes": [
+    {
+      "uuid": "44354dc1-3acf-4a9c-b640-eb0309a01963",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337032878",
+      "id": "fe208518-e430-57bd-ab6b-1b5736e2b11a",
+      "variant_id": "0621fb5a-c11d-5962-a42d-3e52e4bbbc17"
+    },
+    {
+      "uuid": "2187e743-9a54-47d0-8fa5-412e985f5f5f",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030331",
+      "id": "4e970b1f-4193-57b3-8114-7d22a767b4b4",
+      "variant_id": "0621fb5a-c11d-5962-a42d-3e52e4bbbc17"
+    },
+    {
+      "uuid": "ed180008-b713-4d70-8bf9-f520ff42f8b1",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337032885",
+      "id": "30a478a7-3e93-59b7-91f0-d3b0dc3e2070",
+      "variant_id": "34eac5b9-4490-55bd-91f2-a7ae5f6d6009"
+    },
+    {
+      "uuid": "2d5b80eb-41c1-4236-923a-70569c9e8cf1",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030348",
+      "id": "05359751-afd9-5c2c-8608-e9ad47ac8ac2",
+      "variant_id": "34eac5b9-4490-55bd-91f2-a7ae5f6d6009"
+    },
+    {
+      "uuid": "d8d61ecf-02c8-43bd-9762-207d2d7c4dd0",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337037293",
+      "id": "19f3f911-3fa1-5c9a-be25-5f7b13c3372f",
+      "variant_id": "312ca90a-0f98-5801-a61a-e998dd6486a7"
+    },
+    {
+      "uuid": "d2a9c1d8-29aa-4e89-8fee-c682d9af46a0",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337037309",
+      "id": "bd841563-b82a-5723-aa6c-f43d4628fa2f",
+      "variant_id": "208b072c-070f-5e83-bcf7-37d4b5825cdc"
+    },
+    {
+      "uuid": "9cf712a9-a58d-4d40-b6ca-2d8e9a73e01f",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337038221",
+      "id": "2ae4e51f-fe62-56e6-be0a-7f3d2472f396",
+      "variant_id": "0d643cbe-6e05-5b31-8780-d769bdee186a"
+    },
+    {
+      "uuid": "b28c39c8-e040-4bee-a65c-ba35eb27a730",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337038221",
+      "id": "d8080e36-1324-52a0-a94f-43f3f0df9191",
+      "variant_id": "0d643cbe-6e05-5b31-8780-d769bdee186a"
+    },
+    {
+      "uuid": "a6a60d6a-9001-4ca7-bbdc-ce81bce9bc8c",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337038580",
+      "id": "c6359f1e-e492-5ce9-83a5-4179d49fac6d",
+      "variant_id": "0d643cbe-6e05-5b31-8780-d769bdee186a"
+    },
+    {
+      "uuid": "f87b3c5b-fdfb-4940-8982-5b0ea12079fd",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337038207",
+      "id": "143f72d8-b39b-50d6-a1e0-b32a6ed1bca6",
+      "variant_id": "72494f1a-68f7-5222-9a06-ec865fed4a8d"
+    },
+    {
+      "uuid": "27ebc5b4-f14f-4f99-b3cc-069c47deb844",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337038207",
+      "id": "74cd4ca9-0828-5847-af6c-ca1369d7c5fa",
+      "variant_id": "72494f1a-68f7-5222-9a06-ec865fed4a8d"
+    },
+    {
+      "uuid": "72b34800-c07b-4d09-9646-ba1d0492c854",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337038634",
+      "id": "223fe06b-b124-50dd-b83b-ff80187dfdea",
+      "variant_id": "72494f1a-68f7-5222-9a06-ec865fed4a8d"
+    },
+    {
+      "uuid": "001f7155-6f0a-491b-b51d-cbb5a388a7f0",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031901",
+      "id": "b7bbfea0-80b9-5638-93a6-f131aa4ccbe3",
+      "variant_id": "0cc8aa86-1b07-5ce5-840e-fd548517e5bd"
+    },
+    {
+      "uuid": "6e853000-869d-4687-a008-3b626003a1be",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337031901",
+      "id": "80214f6f-3b61-552d-857d-5c206b1c7e97",
+      "variant_id": "0cc8aa86-1b07-5ce5-840e-fd548517e5bd"
+    },
+    {
+      "uuid": "0343674c-66f4-4991-8f3a-7d4308a86a1c",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337035817",
+      "id": "e5cd0f88-ad8b-51f6-86b7-d57cf8da5d63",
+      "variant_id": "0cc8aa86-1b07-5ce5-840e-fd548517e5bd"
+    },
+    {
+      "uuid": "e730a1d1-042d-41de-ae28-05a4f6802c0d",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031383",
+      "id": "a81b0544-0950-5b31-8f19-9bf3da8a13a0",
+      "variant_id": "aded22a6-aebc-5a32-b4b9-daf91decfee0"
+    },
+    {
+      "uuid": "7ff836a5-a77a-471a-b7a0-cefb6bb65a8b",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337031178",
+      "id": "53852945-5d38-5c7a-b67d-37f62f7eb439",
+      "variant_id": "aded22a6-aebc-5a32-b4b9-daf91decfee0"
+    },
+    {
+      "uuid": "efb640d1-4b60-4a87-9aba-9b1ff4dbc92b",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "gtin": "850076167455",
+      "id": "63c37e5d-fe4b-5793-8014-6e758caa7e3c",
+      "variant_id": "aded22a6-aebc-5a32-b4b9-daf91decfee0"
+    },
+    {
+      "uuid": "cc958c7b-967b-4fc2-a034-6c8b40b213b8",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337032533",
+      "id": "41559692-5af0-5318-870c-076a1a275822",
+      "variant_id": "a5fb7459-c7e2-5c93-accf-e73654c67551"
+    },
+    {
+      "uuid": "69539195-4a95-4746-b165-8a7ee4fe15bc",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337032038",
+      "id": "a0ae70d2-be8f-5b35-9d29-535fc64c68b0",
+      "variant_id": "a5fb7459-c7e2-5c93-accf-e73654c67551"
+    },
+    {
+      "uuid": "fca1c633-9320-48d0-89b0-415341c3a041",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031024",
+      "id": "dc74d93a-165c-50f7-aec8-ec0a53779826",
+      "variant_id": "f30ff2c1-880d-5efa-b3fe-618dc6164245"
+    },
+    {
+      "uuid": "0df15fef-189d-455e-a3da-702f990c2d49",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "id": "eca114a7-ddb6-5368-b546-058c63f4d69c",
+      "variant_id": "f30ff2c1-880d-5efa-b3fe-618dc6164245"
+    },
+    {
+      "uuid": "f6735b97-cc59-4a04-88f4-1ba775e079a6",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030164",
+      "id": "6eee207b-7c6c-5176-ba89-32727f3aeb2d",
+      "variant_id": "f30ff2c1-880d-5efa-b3fe-618dc6164245"
+    },
+    {
+      "uuid": "6aa84dcf-4a7b-49c0-af37-b54d03ea7416",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031413",
+      "id": "d74d47cd-17ca-5043-8d12-62fd1c6ce206",
+      "variant_id": "02eaa799-16a4-5a41-a641-980f31312c69"
+    },
+    {
+      "uuid": "408a0921-3947-4037-9fc4-28429d109267",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030270",
+      "id": "32f05f7e-518b-5055-8321-035c53c74b92",
+      "variant_id": "02eaa799-16a4-5a41-a641-980f31312c69"
+    },
+    {
+      "uuid": "16e6ca4b-53bb-4574-a776-c5ce2a365086",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031352",
+      "id": "b7e6e8dd-3295-5a41-9308-e17259198104",
+      "variant_id": "c04d2187-44e1-5503-a0ac-fe0c5f598c03"
+    },
+    {
+      "uuid": "9b6656cd-0e3c-455e-be34-65c1b2c6e5b4",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "id": "af8c89e6-e209-5f5c-91f8-9711afbb4b04",
+      "variant_id": "c04d2187-44e1-5503-a0ac-fe0c5f598c03"
+    },
+    {
+      "uuid": "dcb417be-7144-4866-98bd-276016dffc33",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030058",
+      "id": "d4db0478-4489-5e8f-bf35-2607c902be2a",
+      "variant_id": "c04d2187-44e1-5503-a0ac-fe0c5f598c03"
+    },
+    {
+      "uuid": "59151c71-976e-4852-be5b-e17fec690270",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031338",
+      "id": "da8eeada-abdc-503c-95ff-ccb315758f7f",
+      "variant_id": "19bb5153-8654-5eba-ab0c-138b887e8af6"
+    },
+    {
+      "uuid": "b31caf24-63a7-4292-949e-e04e6db7d65c",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030102",
+      "id": "3c556303-c2aa-5364-b951-8ec9545d4294",
+      "variant_id": "19bb5153-8654-5eba-ab0c-138b887e8af6"
+    },
+    {
+      "uuid": "70d5f5e7-7e31-49ae-865e-f14ab992cc9e",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031345",
+      "id": "c9ccd323-6013-5830-b460-af495abc3a83",
+      "variant_id": "53fef9a3-5d36-56b7-a7a0-d9f175bc7dba"
+    },
+    {
+      "uuid": "fbae3f30-173b-40c5-942e-67045d344c40",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337031345",
+      "id": "4d3392fc-f552-53f8-9196-fe3074810bbb",
+      "variant_id": "53fef9a3-5d36-56b7-a7a0-d9f175bc7dba"
+    },
+    {
+      "uuid": "987a033f-2ee7-4b55-9780-2f33134a2de9",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030041",
+      "id": "d47ccc13-81d6-5101-ae2f-45231116dfeb",
+      "variant_id": "53fef9a3-5d36-56b7-a7a0-d9f175bc7dba"
+    },
+    {
+      "uuid": "1065c67d-a6f9-4f68-a6c2-12cf4906472f",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "spool_refill": false,
+      "gtin": "6975337032427",
+      "id": "39671971-7c97-589c-abe4-bfde8cf3565c",
+      "variant_id": "09365e5a-5115-5c7e-bf9f-031ced652ba1"
+    },
+    {
+      "uuid": "9d67db27-a4c7-41b1-81d4-ad5ef12dac3a",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030126",
+      "id": "817cad9a-ca5b-54d3-aef5-b4c6721777cd",
+      "variant_id": "09365e5a-5115-5c7e-bf9f-031ced652ba1"
+    },
+    {
+      "uuid": "1dbe28cf-49e1-4ace-8735-2cde2f1df140",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337032434",
+      "id": "0e5dc5bb-1dd9-5da6-83fc-ae0edfc6c1ed",
+      "variant_id": "f377d8a3-be05-5f3e-afe2-53f23b590c09"
+    },
+    {
+      "uuid": "d1a54f20-3085-49c4-803e-c911f3fd2422",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030157",
+      "id": "1eb43923-7ef8-58cd-9ab2-9488c3e57ac0",
+      "variant_id": "f377d8a3-be05-5f3e-afe2-53f23b590c09"
+    },
+    {
+      "uuid": "53c0ee29-0f92-4e83-866e-01b214927192",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337032380",
+      "id": "5cd80934-e96c-5fa7-adbb-d6bf2ccaeb2e",
+      "variant_id": "c54cea03-1f46-5b22-99b4-41b384d9a3b7"
+    },
+    {
+      "uuid": "0a3e0be7-9ef7-4043-a72c-76a423982f0b",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "id": "7ade2ce8-d70d-54d3-8247-4e8ca57ba69f",
+      "variant_id": "c54cea03-1f46-5b22-99b4-41b384d9a3b7"
+    },
+    {
+      "uuid": "19dcdf10-7dfd-4bca-94e2-0f61dbc8caa2",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030065",
+      "id": "5c7c8419-7806-5fac-bb54-cf4419efa4cc",
+      "variant_id": "c54cea03-1f46-5b22-99b4-41b384d9a3b7"
+    },
+    {
+      "uuid": "ab70930d-4f1d-4215-b94d-a459d49916e1",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "spool_refill": false,
+      "gtin": "6975337032397",
+      "id": "7aa0d46c-9169-554c-a6e2-5a49bb8d3b3e",
+      "variant_id": "41af1d87-6e32-5a10-85a6-414476cd2cf2"
+    },
+    {
+      "uuid": "ff9ce546-f700-4400-bcf4-66b62a0d475b",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030072",
+      "id": "fd34b189-7448-5a87-92e1-6b4acb42394a",
+      "variant_id": "41af1d87-6e32-5a10-85a6-414476cd2cf2"
+    },
+    {
+      "uuid": "3020c3a3-1743-4633-85e8-4745f5f16e1b",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6975337031376",
+      "id": "df9eb9aa-8068-55fd-9bd2-0205bbbd4096",
+      "variant_id": "9801b115-afff-5123-af42-fc05f814f629"
+    },
+    {
+      "uuid": "d59e7477-0601-4bee-84e0-46f21c1b81e9",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337031376",
+      "id": "3f388f6a-5fc7-5cd7-8a5f-997e42e6d1bb",
+      "variant_id": "9801b115-afff-5123-af42-fc05f814f629"
+    },
+    {
+      "uuid": "6b0cf76a-9f36-40a1-a5eb-7f69accaf028",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "spool_refill": true,
+      "gtin": "6975337030133",
+      "id": "d711d09f-e577-58d3-9f8f-5b048a176695",
+      "variant_id": "9801b115-afff-5123-af42-fc05f814f629"
+    },
+    {
+      "uuid": "0c9e2480-75c6-435c-af8f-69523812dd31",
+      "filament_weight": 500,
+      "diameter": 1.75,
+      "gtin": "6975337038078",
+      "id": "5a8e7ad6-15c1-5107-abe6-f7794cabaa95",
+      "variant_id": "45e84f5b-9353-59e5-a3e1-e8d25c4b58c0"
+    },
+    {
+      "uuid": "8dec65c7-20f0-45c4-8813-412a5ba02f50",
+      "filament_weight": 500,
+      "diameter": 1.75,
+      "gtin": "6937285500731",
+      "id": "080299c6-8d63-5b1a-be99-9103026adb18",
+      "variant_id": "cae9c481-17fb-5ff0-8621-65d8bc72e9cc"
+    },
+    {
+      "uuid": "140bfabf-8655-4f67-9601-d9b36d927b33",
+      "filament_weight": 500,
+      "diameter": 1.75,
+      "id": "99b7aca9-9825-5656-81bb-3aeaf853fa52",
+      "variant_id": "501d628e-c5a8-5431-861a-4e45c18eb1ce"
+    },
+    {
+      "uuid": "4999eaf5-0127-4f36-a964-97fe6c088fd6",
+      "filament_weight": 500,
+      "diameter": 1.75,
+      "gtin": "6975337038092",
+      "id": "bd453c02-9713-5076-9171-8a97d1fa561e",
+      "variant_id": "31672f14-a1c8-5cac-9a55-c69a66be8785"
+    },
+    {
+      "uuid": "305dcb1f-f5cc-4de8-9800-bd136dda350c",
+      "filament_weight": 500,
+      "diameter": 1.75,
+      "gtin": "6975337036708",
+      "id": "1f6ac1f8-2497-566a-ac3a-d8d4a69e42ef",
+      "variant_id": "3cc57280-63f2-5ec0-b8b5-bc658a4e23ec"
+    },
+    {
+      "uuid": "c2c7b753-0960-420a-97f7-208981c50b5f",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "191314034277",
+      "id": "00d40149-4548-547e-88eb-a6bb8569ee43",
+      "variant_id": "f95c3a62-91e6-56ef-87dd-9f1baa942d75"
+    },
+    {
+      "uuid": "33077323-5f75-40f9-bafb-a09c81e290d8",
+      "filament_weight": 250,
+      "diameter": 1.75,
+      "id": "5363dfc1-4dfd-5e8b-b779-7404a6cb0cfe",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "5219861f-db1f-407d-8e2a-37eab4564fe2",
+      "filament_weight": 500,
+      "diameter": 1.75,
+      "id": "83c36f34-ab7d-52a9-a7a6-15bb8bd78792",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "19f0f97a-ef98-49dc-bbed-0eb5c1d0f36a",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6949550959724",
+      "id": "d2bdc1f2-bde5-518c-b5e3-2199b854df1c",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "a3f4f746-8a35-4a34-9226-84f6a471dcd5",
+      "filament_weight": 2000,
+      "diameter": 1.75,
+      "id": "3f9a183a-d1e2-5609-ba12-7b6502501ed7",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "3e0ae42d-7bf4-48c7-9e53-6b2688aa5690",
+      "filament_weight": 3000,
+      "diameter": 1.75,
+      "id": "19b4d6fe-6e40-574c-9749-d6c0bb21679b",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "84cd25a4-a40a-406d-846d-d09be07ef10e",
+      "filament_weight": 5000,
+      "diameter": 1.75,
+      "id": "a0a2fccf-55fb-5855-8fa9-dd58e3b34fe2",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "336fb53d-54ba-4721-9982-14f53ee49c1d",
+      "filament_weight": 250,
+      "diameter": 2.85,
+      "id": "b406bf7d-34e4-58c1-b8c4-27435033ba64",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "772d3ed7-3de7-44ec-9d2f-9e138b69bc39",
+      "filament_weight": 500,
+      "diameter": 2.85,
+      "id": "d90b2cdc-e2cb-5fae-af00-944c9f45bee3",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "9e3c4ce5-8f9d-40e7-8c4f-0cc34bba5d01",
+      "filament_weight": 1000,
+      "diameter": 2.85,
+      "id": "461166c4-5865-56c1-9fb1-84b4d7c2d15a",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "2f693409-8c19-44cb-89e5-4102f6b48bd1",
+      "filament_weight": 2000,
+      "diameter": 2.85,
+      "id": "ebe8bb12-d4dd-5edf-a18f-3e3598c0151d",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "71083120-9c89-48cb-8fce-3bb2a883bbc9",
+      "filament_weight": 3000,
+      "diameter": 2.85,
+      "id": "cf5001f0-588b-50ae-9d1f-2aaa4fd861d6",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "ac14e5f5-cdf3-4681-b74a-f72f3f4a06c4",
+      "filament_weight": 5000,
+      "diameter": 2.85,
+      "id": "5cf9874a-f281-5304-aaaf-05fd98dffe74",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "c62db327-6a47-4274-ae7a-999eef311657",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "container_material": "refill",
+      "id": "469bed68-3cc5-51cd-9613-7a39274d3f6e",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "064ce106-3094-4995-80f5-78e73648cfb1",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6949550959960",
+      "id": "e62a501f-ad24-541c-b4dd-7edcc6410764",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "5e590efb-11bc-4a68-ab76-7472954bc1af",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6949550960218",
+      "id": "365f5670-3866-5c53-829b-76b75b939917",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    },
+    {
+      "uuid": "9bcfece2-32a7-4ba0-a524-543b25f594bc",
+      "filament_weight": 1000,
+      "diameter": 1.75,
+      "gtin": "6949550960317",
+      "id": "64c50056-d8aa-5cc6-9c45-255c21bf447d",
+      "variant_id": "bad36ce8-0bb9-57eb-b63c-a0f2f6eea9a1"
+    }
+  ],
+  "stores": [],
+  "purchase_links": []
+}

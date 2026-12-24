@@ -33,10 +33,10 @@ spool inventory, print history and material cost — on your own hardware.
 ## What it does
 
 - **Live printer status** — nozzle and bed temperatures, progress, layers, time remaining, fan and speed.
-- **Filament library** — brand, material, colour, temperatures and remaining stock.
+- **Filament library** — brand, material, colour, temperatures and remaining stock, with search over the Open Filament Database catalog.
 - **Spool inventory** — individual rolls, remaining weight, price per kilogram and the printer they are loaded in.
 - **Print history and cost** — every job with weight, duration, outcome and material cost.
-- **Native scanner** — scan a Bambu box with the iOS or Android app; known barcodes create the spool.
+- **Native scanner** — scan a filament box with the iOS or Android app; known barcodes create the spool.
 - **One Docker stack** — app, database and migrations in one compose file, with Mailpit available in the development stack.
 
 ## Screenshots
@@ -47,7 +47,7 @@ spool inventory, print history and material cost — on your own hardware.
 
 ### Native companion
 
-The native companion is built with Expo. It scans Bambu box barcodes and reads
+The native companion is built with Expo. It scans filament box barcodes and reads
 the same inventory as the dashboard. The web dashboard stays complete without it.
 
 To try the native app against the public demo, choose **My own server** and enter
@@ -75,6 +75,7 @@ without a paid Apple Developer account.
 | --- | --- |
 | **Your server** | The app, PostgreSQL, print history, filaments, spools and costs. |
 | **Bambu Cloud** | Account login, printer discovery, and history or covers where cloud sync is used. |
+| **Open Filament Database** | Public filament catalog downloads for barcode lookup and the Add Filament picker (cached on your server). |
 | **Nowhere else** | No analytics, no telemetry, no third-party tracking. |
 
 The app is AGPL-3.0. Bambu Cloud is part of the printer connection, and we
@@ -225,6 +226,7 @@ GNU AGPLv3 — see [`LICENSE`](LICENSE). Not affiliated with Bambu Lab.
 - MQTT commands adapted from [ha-bambulab](https://github.com/greghesp/ha-bambulab) by greghesp
 - Built on top of the unofficial Bambu Lab cloud and MQTT APIs
 - Backend structure inspired by the [full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template)
+- Filament data from [Open Filament Database](https://openfilamentdatabase.org), facilitated and maintained by SimplyPrint (MIT). Missing or wrong filament? [Add it there](https://openfilamentdatabase.org/).
 
 <div align="center">
 

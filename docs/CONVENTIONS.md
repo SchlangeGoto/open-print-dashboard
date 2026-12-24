@@ -2,7 +2,7 @@
 
 These rules apply to the OpenPrintDash repositories:
 
-- `open-print-dashboard` — public self-hosted edition (AGPL-3.0, CLA)
+- `open-print-dashboard` — public self-hosted edition (AGPL-3.0, no CLA)
 - `open-print-dashboard-hosted` — private hosted edition (proprietary, CLA)
 - `opd-cloud` — private control plane (proprietary, internal)
 
@@ -213,8 +213,9 @@ apply, but `## Problem`, `## What changed`, and `## Verification` are required.
 - `## What changed` — factual bullets of the changes, key files or decisions.
   For stacked PRs include `Stacked on #N (branch)`.
 - `## Verification` — the exact commands run and their results, tests added or
-  updated, and anything not tested. For UI changes attach before/after
-  screenshots with secrets and personal data removed.
+  updated, and anything not tested. For UI changes attach redacted before/after
+  screenshots or a short recording; a refactor can state that it has no
+  user-visible effect.
 - `## Risk and rollback` — what could break, migration or deploy impact, and
   how to revert.
 - `## Related` — `Closes #N`, `Refs #N`, follow-up issues, or links.
@@ -299,18 +300,21 @@ responsible for the claims in the body.
 - Review rules and the required review output format live in
   `.github/REVIEW.md`. Findings use severity `blocker` / `high` / `medium` /
   `low` with `file:line`, the failure scenario, and a concrete fix.
-- License and CLA terms are repo-specific and live in `CONTRIBUTING.md` and
-  `CLA.md`:
-  - `open-print-dashboard`: AGPL-3.0; public contributions require accepting
-    `CLA.md`.
+- License and contribution terms are repo-specific and live in
+  `CONTRIBUTING.md` and the license file:
+  - `open-print-dashboard`: AGPL-3.0, inbound = outbound. Submitting a pull
+    request licenses the contribution under AGPL-3.0; no CLA, copyright
+    assignment, or sign-off is required.
   - `open-print-dashboard-hosted`: proprietary hosted edition; contributions
-    require accepting `CLA.md`.
+    require accepting `CLA.md` (see `CONTRIBUTING.md`).
   - `opd-cloud`: private control plane; do not copy AGPL code from the public
     repository into it (see `docs/ARCHITECTURE.md`).
 - AI-assisted and agent-written contributions follow the same rules as human
   contributions. In addition:
   - The person or account opening the PR is responsible for the code, tests,
-    and every claim in the PR body.
+    and every claim in the PR body, and must be able to explain every change.
+  - Do not submit unreviewed generated code or flood the repository with many
+    generated PRs at once.
   - Do not invent verification results. Run the commands or state what was not
     verified.
   - Follow the repository's `AGENTS.md` for permissions and fleet rules; in

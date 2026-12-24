@@ -46,7 +46,6 @@ sections that truly do not apply. See docs/CONVENTIONS.md.
 - [ ] PR title follows Conventional Commits (`type(scope): summary`)
 - [ ] One concern, focused diff; large work is split or justified above
 - [ ] No secrets, tokens, access codes, serial numbers, or personal data
-- [ ] I have read and accept [`CLA.md`](../CLA.md) (automation PRs exempt)
 
 ---
 

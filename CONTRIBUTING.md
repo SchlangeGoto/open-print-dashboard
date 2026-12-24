@@ -9,14 +9,14 @@ commit messages, branch names, PR titles and bodies, issue forms, labels,
 review, and merge rules. [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) applies to
 all participation.
 
-## Contributor License Agreement
+## License and contributions
 
-The public repository is released under AGPL-3.0. Contributions may also be
-used in the private hosted edition. Before a pull request can be merged, you
-must agree to [`CLA.md`](CLA.md). State in the pull request that you accept it
-(the PR template has a checkbox). Contributions that are not intended for the
-hosted edition can still be merged under AGPL-3.0, but the CLA keeps the
-licensing path open.
+OpenPrintDash is released under AGPL-3.0; see [`LICENSE`](LICENSE). By
+submitting a pull request, patch, or other contribution, you agree that your
+contribution is licensed under the same AGPL-3.0 terms as the project
+(inbound = outbound). No CLA, copyright assignment, or sign-off is required.
+If you contribute on behalf of an employer, make sure you have permission to
+submit the work.
 
 ## Before you start
 
@@ -140,7 +140,8 @@ npm run build
   the remaining PRs after each merge.
 - If an AI agent produced most of the change, end the PR body with
   `Created with <model> in <tool>.`
-- Keep the CLA checkbox checked when you accept [`CLA.md`](CLA.md).
+- You must understand and be able to explain every change you submit. Do not
+  submit unreviewed generated code or many generated PRs at once.
 
 ## Review and merge
 
@@ -169,8 +170,3 @@ npm run build
   personal data from logs and screenshots.
 - Report security vulnerabilities privately through [`SECURITY.md`](SECURITY.md),
   not in an issue.
-
-## License
-
-OpenPrintDash is licensed under AGPL-3.0; see [`LICENSE`](LICENSE).
-Contributions are accepted under [`CLA.md`](CLA.md).

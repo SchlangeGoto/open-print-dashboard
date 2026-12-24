@@ -3,7 +3,7 @@
 These rules apply to the OpenPrintDash repositories:
 
 - `open-print-dashboard` — public self-hosted edition (AGPL-3.0, no CLA)
-- `open-print-dashboard-hosted` — private hosted edition (proprietary, CLA)
+- `open-print-dashboard-hosted` — hosted multi-tenant edition (AGPL-3.0, no CLA)
 - `opd-cloud` — private control plane (proprietary, internal)
 
 They cover commits, branches, pull requests, issues, reviews, and AI/agent
@@ -305,10 +305,12 @@ responsible for the claims in the body.
   - `open-print-dashboard`: AGPL-3.0, inbound = outbound. Submitting a pull
     request licenses the contribution under AGPL-3.0; no CLA, copyright
     assignment, or sign-off is required.
-  - `open-print-dashboard-hosted`: proprietary hosted edition; contributions
-    require accepting `CLA.md` (see `CONTRIBUTING.md`).
-  - `opd-cloud`: private control plane; do not copy AGPL code from the public
-    repository into it (see `docs/ARCHITECTURE.md`).
+  - `open-print-dashboard-hosted`: AGPL-3.0, inbound = outbound, no CLA.
+    Contributions stay AGPL-3.0. If the GitHub repository is not public, the
+    hosted service must still offer users the Corresponding Source of the
+    AGPL-covered version as required by AGPL-3.0 §13.
+  - `opd-cloud`: private proprietary control plane; do not copy AGPL code from
+    the dashboard repositories into it (see `docs/ARCHITECTURE.md`).
 - AI-assisted and agent-written contributions follow the same rules as human
   contributions. In addition:
   - The person or account opening the PR is responsible for the code, tests,

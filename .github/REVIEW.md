@@ -17,6 +17,8 @@
   values in code.
 - React effects clean up subscriptions and timers; no hook dependency loops.
 - Next.js server/client boundaries: no server-only imports in client components.
+- PR title, branch name, and commits follow `docs/CONVENTIONS.md`; the PR body
+  keeps the template headings and lists exact verification commands and results.
 - New behavior has a backend test; UI behavior has a smoke test or a clear
   manual test note.
 - Docker/Compose changes still work with the documented `.env.example`.

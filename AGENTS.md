@@ -75,11 +75,19 @@ Releases:
 
 ## Rules
 
-- Use conventional commits: `feat(scope): ...`, `fix(scope): ...`, `chore: ...`.
+- Git, branch, PR, and issue conventions: `docs/CONVENTIONS.md`. Commit/PR
+  titles use Conventional Commits (`feat(scope): ...`), branches use
+  `<type>/<slug>`, PRs use the template headings, and issues use the forms.
+  `PR Conventions` (`scripts/check-conventions.py`) validates PR titles, branch
+  names, and commit subjects; the pre-commit `commit-msg` hook checks commit
+  messages locally.
 - Keep PRs small. Aim for under 400 changed lines; review quality drops sharply
   above ~1,000. Split work into stacked PRs instead of one long-lived branch.
 - This repo uses stacked PRs. Merge bottom-up. Do not squash the bottom of a
   stack unless you rebase the rest onto `main` afterwards.
+- Merging is a maintainer decision: agents must not merge or approve PRs without
+  explicit approval, and only when reviewers and CodeRabbit have no unresolved
+  actionable findings.
 - Never commit `.env`, tokens, printer access codes, real serial numbers, or
   anything from `docs/website-research/screenshots/`.
 - Keep `.env.example` in sync with new settings.

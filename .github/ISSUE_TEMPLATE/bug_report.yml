@@ -6,14 +6,26 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please remove secrets, printer access codes, and
-        personal data from logs before posting.
+        Thanks for reporting. Remove secrets, printer access codes, serial
+        numbers, tokens, and personal data from logs and screenshots before
+        posting. For security vulnerabilities, report privately as described in
+        `SECURITY.md` instead of opening an issue.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed secrets, access codes, serial numbers, and personal data.
+          required: true
 
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: A clear description of the bug.
+      description: A clear description of the bug and its impact.
       placeholder: When I open the spools page, ...
     validations:
       required: true
@@ -29,6 +41,7 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
+      description: Numbered steps that reproduce the problem from a clean state.
       placeholder: |
         1. Start the stack with ...
         2. Open ...
@@ -46,7 +59,19 @@ body:
         - Mobile app
         - Marketing site
         - Docker / deployment
+        - Updater / installer
         - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Self-hosted (Docker Compose)
+        - Managed hosting (beta)
+        - Not sure
     validations:
       required: true
 
@@ -54,23 +79,27 @@ body:
     id: version
     attributes:
       label: Version or commit
-      placeholder: v0.1.0 or commit SHA
+      description: Release tag (for example v0.2.1) or commit SHA. Write `main` if built from source.
+      placeholder: v0.2.1 or commit SHA
+    validations:
+      required: true
 
   - type: textarea
     id: environment
     attributes:
       label: Environment
-      description: OS, browser, Docker version, printer model, deployment type.
+      description: Fill in the fields that apply. Do not include hostnames or IPs you consider private.
       placeholder: |
         OS:
         Browser:
         Docker:
-        Printer:
-        Self-hosted or managed:
+        Printer model:
+    validations:
+      required: true
 
   - type: textarea
     id: logs
     attributes:
       label: Relevant logs
-      description: Backend logs, browser console, or Compose output. Remove secrets.
+      description: Backend logs, browser console, or Compose output. Remove secrets first.
       render: shell

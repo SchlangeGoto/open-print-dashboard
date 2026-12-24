@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { Eye, Palette, Pencil, Plus, Thermometer, Trash2 } from "lucide-react";
 
-import { api } from "@/lib/api";
+import { api, type FilamentCatalogEntry } from "@/lib/api";
 import {
   ActionConfirmationBadge,
   ErrorAlert,
@@ -47,6 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatWeight } from "@/lib/utils";
+import FilamentCatalogPicker from "@/components/FilamentCatalogPicker";
 import FilamentModal from "@/components/modals/FilamentModal";
 
 const MATERIALS = ["PLA", "PETG", "ABS", "ASA", "TPU", "Nylon", "PC", "PVA", "Other"];
@@ -54,8 +55,10 @@ const MATERIALS = ["PLA", "PETG", "ABS", "ASA", "TPU", "Nylon", "PC", "PVA", "Ot
 const emptyFilament = {
   brand: "",
   material: "PLA",
+  series: "",
   color_name: "",
   color_hex: "#3b82f6",
+  spool_weight_g: 1000,
   nozzle_temp_min: 190,
   nozzle_temp_max: 220,
   bed_temp: 60,
@@ -189,8 +192,10 @@ export default function FilamentsPage() {
     setForm({
       brand: f.brand,
       material: f.material,
+      series: f.series ?? "",
       color_name: f.color_name,
       color_hex: f.color_hex,
+      spool_weight_g: f.spool_weight_g ?? 1000,
       nozzle_temp_min: f.nozzle_temp_min ?? 190,
       nozzle_temp_max: f.nozzle_temp_max ?? 220,
       bed_temp: f.bed_temp ?? 60,
@@ -201,6 +206,24 @@ export default function FilamentsPage() {
     setEditingId(f.id);
     setFormError(null);
     setFormOpen(true);
+  }
+
+  function applyCatalogEntry(entry: FilamentCatalogEntry) {
+    setForm((current) => ({
+      ...current,
+      brand: entry.brand,
+      material: entry.material,
+      series: entry.series ?? "",
+      color_name: entry.color_name,
+      color_hex: entry.color_hex,
+      spool_weight_g: entry.spool_weight_g,
+      nozzle_temp_min: entry.nozzle_temp_min ?? current.nozzle_temp_min,
+      nozzle_temp_max: entry.nozzle_temp_max ?? current.nozzle_temp_max,
+      bed_temp: entry.bed_temp ?? current.bed_temp,
+      bambu_info_idx: entry.bambu_info_idx ?? "",
+      notes: entry.notes ?? "",
+    }));
+    toast.success("Filled from Open Filament Database");
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -228,6 +251,10 @@ export default function FilamentsPage() {
       setSaving(false);
     }
   }
+
+  const materialOptions = MATERIALS.includes(form.material)
+    ? MATERIALS
+    : [form.material, ...MATERIALS];
 
   async function handleDelete(id: string) {
     try {
@@ -424,10 +451,16 @@ export default function FilamentsPage() {
           <DialogHeader>
             <DialogTitle>{editingId ? "Edit Filament" : "Add Filament"}</DialogTitle>
             <DialogDescription>
-              Fill in the details of the filament type.
+              {editingId
+                ? "Fill in the details of the filament type."
+                : "Search Open Filament Database or fill in the details manually."}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-4">
+            {!editingId ? (
+              <FilamentCatalogPicker onPick={applyCatalogEntry} />
+            ) : null}
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="brand">Brand</FieldLabel>
@@ -444,7 +477,7 @@ export default function FilamentsPage() {
                 <Select
                   value={form.material}
                   onValueChange={(v) => setForm({ ...form, material: v ?? "" })}
-                  items={MATERIALS.map((material) => ({
+                  items={materialOptions.map((material) => ({
                     value: material,
                     label: material,
                   }))}
@@ -453,13 +486,41 @@ export default function FilamentsPage() {
                     <SelectValue placeholder="Select material" />
                   </SelectTrigger>
                   <SelectContent>
-                    {MATERIALS.map((m) => (
+                    {materialOptions.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="series">Series</FieldLabel>
+                <Input
+                  id="series"
+                  placeholder="PLA Matte"
+                  value={form.series}
+                  onChange={(e) => setForm({ ...form, series: e.target.value })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="spool-weight">Spool weight (g)</FieldLabel>
+                <Input
+                  id="spool-weight"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={form.spool_weight_g}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      spool_weight_g: Number(e.target.value) || 1000,
+                    })
+                  }
+                />
               </Field>
             </div>
 
@@ -615,6 +676,28 @@ export default function FilamentsPage() {
           onClose={() => setSelectedFilament(null)}
         />
       ) : null}
+
+      <p className="text-[11px] text-muted-foreground">
+        Filament data from{" "}
+        <a
+          href="https://openfilamentdatabase.org"
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Open Filament Database
+        </a>
+        . Missing or wrong filament?{" "}
+        <a
+          href="https://openfilamentdatabase.org"
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Add it there
+        </a>
+        .
+      </p>
     </div>
     </LoadingCrossfade>
   );

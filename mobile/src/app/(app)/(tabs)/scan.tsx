@@ -858,8 +858,8 @@ export default function ScanScreen() {
 
         <AppText variant="caption" muted style={styles.tip}>
           Scan the striped barcode on the box. The square Bambu QR is just a
-          short link and is ignored. Known boxes are created automatically.
-          Other brands ask for colour and material once.
+          short link and is ignored. Known filaments from Open Filament
+          Database are prefilled.
         </AppText>
 
         <AppText variant="monoMicro" muted style={styles.buildTag} selectable>

@@ -61,6 +61,18 @@ export function SiteFooter() {
             <p className="mt-4 text-sm text-[var(--color-muted-2)]">
               AGPL-3.0. Made for the 3D printing community.
             </p>
+            <p className="mt-2 text-sm text-[var(--color-muted-2)]">
+              Filament data from{" "}
+              <a
+                href="https://openfilamentdatabase.org"
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-4 transition-colors hover:text-[var(--color-ink)]"
+              >
+                Open Filament Database
+              </a>
+              .
+            </p>
           </div>
 
           {columns.map((column) => (

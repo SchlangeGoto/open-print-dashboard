@@ -1,4 +1,6 @@
+import json
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,6 +30,21 @@ from tests.utils.utils import (
     TEST_SUPERUSER_PASSWORD,
     get_superuser_token_headers,
 )
+
+OFD_SAMPLE_PATH = Path(__file__).resolve().parent / "fixtures" / "ofd_sample.json"
+
+
+@pytest.fixture(autouse=True)
+def _ofd_catalog_sample(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    """Serve a deterministic OFD dataset instead of downloading in tests."""
+    from app.services import filament_catalog
+
+    dataset = json.loads(OFD_SAMPLE_PATH.read_text(encoding="utf-8"))
+    monkeypatch.setattr(filament_catalog, "_load_source", lambda: dataset)
+    filament_catalog.reset_catalog_cache()
+    yield
+    filament_catalog.reset_catalog_cache()
+
 
 CLEANUP_MODELS = (
     PrintJobSlotClaim,

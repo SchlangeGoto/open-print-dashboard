@@ -3,6 +3,7 @@ import { DEMO_USER, demoStorageKey } from "./demo";
 import {
   DEMO_BAMBU_PROFILE,
   DEMO_BARCODES,
+  DEMO_CATALOG,
   DEMO_CLOUD_STATUS,
   DEMO_FILAMENTS,
   DEMO_FIRMWARE,
@@ -806,6 +807,33 @@ export const demoApi: ApiShape = {
       existing_spools: existing,
       suggested_filament: null,
     });
+  },
+
+  searchFilamentCatalog: (query: string) => {
+    const tokens = query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (tokens.length === 0) return delay([], 30);
+    const results = DEMO_CATALOG.map((entry) => {
+      const haystack = [
+        entry.brand,
+        entry.material,
+        entry.series,
+        entry.color_name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return { entry, haystack };
+    })
+      .filter(({ haystack }) =>
+        tokens.every((token) => haystack.includes(token)),
+      )
+      .slice(0, 20)
+      .map(({ entry }) => entry);
+    return delay(results, 60);
   },
 
   confirmBarcode: (code, filamentData, totalWeightG) => {

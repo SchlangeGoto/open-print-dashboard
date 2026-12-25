@@ -81,6 +81,21 @@ export default function PrivacyPage() {
               enabled. That traffic goes to Bambu Lab under their terms, not to
               us. The app has no analytics or telemetry.
             </p>
+            <p className="mt-3">
+              The backend downloads the public{" "}
+              <a
+                href="https://openfilamentdatabase.org"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--color-ink)] underline decoration-[var(--color-rule)] underline-offset-4 hover:decoration-[var(--color-rule-strong)]"
+              >
+                Open Filament Database
+              </a>{" "}
+              catalog for barcode lookup and the Add Filament picker and caches
+              it on your server. Only the dataset request is made; no personal
+              data is sent. Set <code>OFD_API_BASE_URL</code> empty to use only a
+              cached copy.
+            </p>
           </section>
 
           <section>

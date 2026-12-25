@@ -56,7 +56,7 @@ const phoneSteps = [
   {
     n: "02",
     title: "Scan the box",
-    body: "The barcode is checked against the Bambu catalog.",
+    body: "The barcode is checked against the Open Filament Database.",
   },
   {
     n: "03",
@@ -220,6 +220,10 @@ export default function HomePage() {
             <dd>Account login, printer discovery, and history or covers where cloud sync is used.</dd>
           </div>
           <div>
+            <dt>Open Filament Database</dt>
+            <dd>Public filament catalog used for barcode lookup and the Add Filament picker, cached on your server.</dd>
+          </div>
+          <div>
             <dt>Nowhere else</dt>
             <dd>No analytics, no telemetry, no third-party tracking.</dd>
           </div>
@@ -234,9 +238,9 @@ export default function HomePage() {
             <em>The spool appears.</em>
           </h2>
           <p className="fp-phones__lede">
-            Point the native scanner at a Bambu box. A known barcode creates the
-            spool; an unknown one asks for the details once. The phone reads the
-            same inventory as the dashboard.
+            Point the native scanner at a filament box. A known barcode creates
+            the spool; an unknown one asks for the details once. The phone reads
+            the same inventory as the dashboard.
           </p>
           <ol className="fp-phones__steps">
             {phoneSteps.map((step) => (

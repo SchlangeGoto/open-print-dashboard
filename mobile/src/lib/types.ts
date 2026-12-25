@@ -74,6 +74,7 @@ export interface FilamentInput {
   nozzle_temp_min?: number | null;
   nozzle_temp_max?: number | null;
   bed_temp?: number | null;
+  bambu_info_idx?: string | null;
   notes?: string | null;
 }
 
@@ -135,13 +136,23 @@ export interface ListResponse<T> {
 }
 
 export interface SuggestedFilament {
+  catalog_id?: string;
+  brand?: string;
+  material?: string;
   sku?: string;
   series_code?: string;
   series?: string | null;
   color_code?: string;
+  color_name?: string;
+  color_hex?: string;
+  nozzle_temp_min?: number | null;
+  nozzle_temp_max?: number | null;
+  bed_temp?: number | null;
+  bambu_info_idx?: string | null;
   diameter?: number;
   spool_weight_g?: number;
   refill?: boolean;
+  notes?: string | null;
 }
 
 export interface BarcodeScanResult {

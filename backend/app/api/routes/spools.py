@@ -27,11 +27,8 @@ from app.models import (
     SpoolsPublic,
     SpoolUpdate,
 )
-from app.services.bambu_catalog import (
-    catalog_series_for,
-    lookup_barcode,
-)
 from app.services.bambu_sku import parse_bambu_sku
+from app.services.filament_catalog import catalog_series_for, lookup_barcode
 from app.services.notifications import notify_spool_loaded
 
 router = APIRouter(

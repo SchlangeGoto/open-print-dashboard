@@ -1,13 +1,15 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import col, func, select
 
 from app import crud
 from app.api.deps import SessionDep, get_current_user
 from app.models import (
     Filament,
+    FilamentCatalogEntriesPublic,
+    FilamentCatalogEntry,
     FilamentCreate,
     FilamentPublic,
     FilamentPublicWithStats,
@@ -18,6 +20,7 @@ from app.models import (
     Spool,
     SpoolsPublic,
 )
+from app.services.filament_catalog import search_catalog
 
 router = APIRouter(
     prefix="/filaments",
@@ -85,6 +88,19 @@ def read_filament_stats(filament_id: uuid.UUID, session: SessionDep) -> Any:
     if not session.get(Filament, filament_id):
         raise HTTPException(status_code=404, detail="Filament not found")
     return crud.get_filament_stats(session=session, filament_id=filament_id)
+
+
+@router.get("/catalog/search", response_model=FilamentCatalogEntriesPublic)
+def search_filament_catalog(
+    q: str = Query(default="", max_length=100),
+    limit: int = Query(default=20, ge=1, le=50),
+) -> Any:
+    """Search the Open Filament Database catalog by brand, material or colour."""
+    entries = [
+        FilamentCatalogEntry.model_validate(entry)
+        for entry in search_catalog(q, limit=limit)
+    ]
+    return FilamentCatalogEntriesPublic(data=entries, count=len(entries))
 
 
 @router.get("/{filament_id}/spools", response_model=SpoolsPublic)

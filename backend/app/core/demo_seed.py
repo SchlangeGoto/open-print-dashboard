@@ -43,8 +43,8 @@ DEMO_PRINTERS: tuple[dict[str, str], ...] = (
     },
 )
 
-# Filaments include real Bambu catalog preset ids and packaging barcodes so
-# the scanner and catalog flows behave like a real instance.
+# Filaments include real Bambu preset ids and packaging barcodes so the
+# scanner and catalog flows behave like a real instance.
 DEMO_FILAMENTS: tuple[dict[str, Any], ...] = (
     {
         "key": "pla-basic-white",

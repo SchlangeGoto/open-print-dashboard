@@ -264,7 +264,7 @@ def test_barcode_scan_does_not_adopt_an_ams_spool(
     db: Session,
     superuser_token_headers: dict[str, str],
 ) -> None:
-    code = "6975337030287"  # PLA Metal Space Gray
+    code = "6975337031376"  # PLA Matte Scarlet Red
     for existing in db.exec(select(Spool).where(Spool.barcode == code)).all():
         db.delete(existing)
     db.commit()
@@ -272,9 +272,10 @@ def test_barcode_scan_does_not_adopt_an_ams_spool(
     filament = Filament(
         brand="Bambu Lab",
         material="PLA",
-        color_name="Space Gray",
-        color_hex="#565451",
-        bambu_info_idx="GFA02",
+        series="PLA Matte",
+        color_name="Scarlet Red",
+        color_hex="#DE4343",
+        bambu_info_idx="GFA01",
         spool_weight_g=1000,
     )
     db.add(filament)
@@ -285,7 +286,7 @@ def test_barcode_scan_does_not_adopt_an_ams_spool(
         filament_id=filament.id,
         total_weight_g=1000,
         remaining_g=540,
-        tag_uid="AMS-SPACE-GRAY",
+        tag_uid="AMS-SCARLET-RED",
         source="ams",
     )
     db.add(ams_spool)
@@ -312,7 +313,7 @@ def test_barcode_scan_does_not_adopt_an_ams_spool(
     untouched = db.get(Spool, ams_spool.id)
     assert untouched is not None
     assert untouched.barcode is None
-    assert untouched.tag_uid == "AMS-SPACE-GRAY"
+    assert untouched.tag_uid == "AMS-SCARLET-RED"
 
 
 def test_unknown_barcode_can_create_filament_and_spool(
@@ -828,7 +829,7 @@ def test_support_skus_do_not_collapse(
     db: Session,
     superuser_token_headers: dict[str, str],
 ) -> None:
-    codes = ("6975337030409", "6975337038078")
+    codes = ("6975337038078", "6937285500731")
     for code in codes:
         r = client.post(
             f"{settings.API_V1_STR}/spools/scan/barcode",
@@ -837,13 +838,13 @@ def test_support_skus_do_not_collapse(
         )
         assert r.status_code == 200, r.text
 
-    filaments = db.exec(select(Filament).where(Filament.material == "Support")).all()
+    filaments = db.exec(select(Filament).where(Filament.material == "PVA")).all()
     by_series = {filament.series: filament for filament in filaments}
-    assert by_series["Support W"].spool_weight_g == 750
-    assert by_series["Support for ABS"].spool_weight_g == 1000
+    assert by_series["Support for ABS"].spool_weight_g == 500
+    assert by_series["Support for PLA"].spool_weight_g == 500
 
     spools = db.exec(select(Spool).where(Spool.barcode.in_(codes))).all()
-    assert sorted(spool.total_weight_g for spool in spools) == [750, 1000]
+    assert sorted(spool.total_weight_g for spool in spools) == [500, 500]
 
 
 def test_scan_and_confirm_are_idempotent(
@@ -1096,7 +1097,7 @@ def test_ambiguous_colour_group_is_not_relabelled(
 ) -> None:
     legacy = Filament(
         brand="Bambu Lab",
-        material="Support",
+        material="PVA",
         color_name="Legacy Support",
         color_hex="#FFFFFF",
         spool_weight_g=1000,
@@ -1111,7 +1112,7 @@ def test_ambiguous_colour_group_is_not_relabelled(
     r = client.post(
         f"{settings.API_V1_STR}/spools/scan/barcode",
         headers=superuser_token_headers,
-        json={"code": "6975337031055", "create": True},
+        json={"code": "6937285500731", "create": True},
     )
     assert r.status_code == 200, r.text
 
@@ -1121,7 +1122,7 @@ def test_ambiguous_colour_group_is_not_relabelled(
     assert unchanged.series is None
     assert unchanged.spool_weight_g == 1000
 
-    spool = db.exec(select(Spool).where(Spool.barcode == "6975337031055")).one()
+    spool = db.exec(select(Spool).where(Spool.barcode == "6937285500731")).one()
     assert spool.filament_id != legacy.id
     created = db.get(Filament, spool.filament_id)
     assert created is not None
@@ -1192,13 +1193,13 @@ def test_scan_prefers_a_series_match_over_the_stored_weight(
     superuser_token_headers: dict[str, str],
 ) -> None:
     # The AMS created this row without a box weight, so it picked the 1000 g
-    # default. Scanning the 750 g box must reuse the same product instead of
-    # splitting Support W into two filaments.
+    # default. Scanning the 500 g box must reuse the same product instead of
+    # splitting Support for ABS into two filaments.
     existing = Filament(
         brand="Bambu Lab",
-        material="Support",
-        series="Support W",
-        color_name="Support W",
+        material="PVA",
+        series="Support for ABS",
+        color_name="Support for ABS",
         color_hex="#FFFFFF",
         bambu_info_idx=None,
         spool_weight_g=1000,
@@ -1210,7 +1211,7 @@ def test_scan_prefers_a_series_match_over_the_stored_weight(
     r = client.post(
         f"{settings.API_V1_STR}/spools/scan/barcode",
         headers=superuser_token_headers,
-        json={"code": "6975337030409", "create": True},
+        json={"code": "6975337038078", "create": True},
     )
     assert r.status_code == 200, r.text
     assert r.json()["spool"]["filament_id"] == str(existing.id)
@@ -1218,9 +1219,9 @@ def test_scan_prefers_a_series_match_over_the_stored_weight(
     db.expire_all()
     updated = db.get(Filament, existing.id)
     assert updated is not None
-    assert updated.spool_weight_g == 750
-    spool = db.exec(select(Spool).where(Spool.barcode == "6975337030409")).one()
-    assert spool.total_weight_g == 750
+    assert updated.spool_weight_g == 500
+    spool = db.exec(select(Spool).where(Spool.barcode == "6975337038078")).one()
+    assert spool.total_weight_g == 500
 
 
 def test_scan_prefers_the_same_weight_inside_a_series(

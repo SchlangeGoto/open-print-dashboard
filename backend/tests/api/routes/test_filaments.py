@@ -190,6 +190,45 @@ def test_list_runs_one_filament_and_two_spool_queries(
     assert sum("from spool" in statement for statement in statements) == 2
 
 
+def test_search_catalog_returns_open_filament_database_entries(
+    client: TestClient, superuser_token_headers: dict[str, str]
+) -> None:
+    r = client.get(
+        f"{settings.API_V1_STR}/filaments/catalog/search",
+        headers=superuser_token_headers,
+        params={"q": "mandarin orange"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["count"] == len(body["data"])
+    assert body["count"] >= 1
+    entry = body["data"][0]
+    assert entry["brand"] == "Bambu Lab"
+    assert entry["material"] == "PLA"
+    assert entry["series"] == "PLA Matte"
+    assert entry["color_name"] == "Mandarin Orange"
+    assert entry["color_hex"] == "#F99963"
+    assert entry["bambu_info_idx"] == "GFA01"
+    assert entry["spool_weight_g"] == 1000
+    assert entry["nozzle_temp_min"] == 190
+    assert entry["bed_temp"] == 45
+
+    empty = client.get(
+        f"{settings.API_V1_STR}/filaments/catalog/search",
+        headers=superuser_token_headers,
+        params={"q": "   "},
+    )
+    assert empty.status_code == 200
+    assert empty.json() == {"data": [], "count": 0}
+
+
+def test_search_catalog_requires_authentication(client: TestClient) -> None:
+    r = client.get(
+        f"{settings.API_V1_STR}/filaments/catalog/search", params={"q": "pla"}
+    )
+    assert r.status_code == 401
+
+
 def test_update_rejects_explicit_nulls(
     client: TestClient,
     superuser_token_headers: dict[str, str],

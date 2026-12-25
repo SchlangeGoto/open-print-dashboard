@@ -30,8 +30,8 @@ from app.models import (
 from app.services.bambu_catalog import (
     catalog_series_for,
     lookup_barcode,
-    parse_bambu_sku,
 )
+from app.services.bambu_sku import parse_bambu_sku
 from app.services.notifications import notify_spool_loaded
 
 router = APIRouter(

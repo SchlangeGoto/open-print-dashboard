@@ -8,7 +8,6 @@ create-filament confirmation flow instead of guessing.
 
 import json
 import logging
-import re
 from pathlib import Path
 from typing import Any
 
@@ -69,28 +68,6 @@ MATERIAL_DEFAULTS: dict[str, tuple[int | None, int | None, int | None]] = {
     "HIPS": (230, 250, 90),
     "Support": (190, 230, 45),
 }
-
-BAMBU_SERIES: dict[str, str] = {
-    "A00": "PLA Basic",
-    "A01": "PLA Matte",
-    "A02": "PLA Metal",
-    "A05": "PLA Silk",
-    "A07": "PLA Marble",
-    "A08": "PLA Sparkle",
-    "A09": "PLA Tough",
-    "A11": "PLA Aero",
-    "A12": "PLA Glow",
-    "A13": "PLA Dynamic",
-    "A15": "PLA Galaxy",
-    "A50": "PLA-CF",
-}
-
-_SKU_RE = re.compile(
-    r"^(?P<series>A\d{2})-(?P<color>[A-Z0-9]+)-"
-    r"(?P<diameter>\d+(?:\.\d+)?)-(?P<weight>\d+)-(?P<kind>SPLFREE|SPL)$",
-    re.IGNORECASE,
-)
-
 
 # Cache only successful loads: a transient read/parse failure must not
 # disable barcode lookup for the lifetime of the process.
@@ -204,22 +181,3 @@ def lookup_barcode(code: str) -> dict[str, Any] | None:
     data["bed_temp"] = data.get("bed_temp") or defaults[2]
     data["notes"] = data.get("notes") or f"Bambu {data.get('series') or material}"
     return data
-
-
-def parse_bambu_sku(sku: str | None) -> dict[str, Any] | None:
-    """Parse the printed Bambu SKU into the fields we can infer."""
-    if not sku:
-        return None
-    match = _SKU_RE.match(sku.strip())
-    if not match:
-        return None
-    series_code = match.group("series").upper()
-    return {
-        "sku": sku.strip(),
-        "series_code": series_code,
-        "series": BAMBU_SERIES.get(series_code),
-        "color_code": match.group("color").upper(),
-        "diameter": float(match.group("diameter")),
-        "spool_weight_g": float(match.group("weight")),
-        "refill": match.group("kind").upper() == "SPLFREE",
-    }

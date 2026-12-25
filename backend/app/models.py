@@ -213,7 +213,7 @@ class FilamentBase(SQLModel):
     material: str = Field(min_length=1, max_length=50)
     # Catalog series ("Support W", "PLA Matte", ...). Distinguishes products
     # that share brand/material/colour, such as the white Support SKUs.
-    series: str | None = Field(default=None, max_length=50)
+    series: str | None = Field(default=None, max_length=100)
     color_name: str = Field(min_length=1, max_length=100)
     color_hex: str = Field(min_length=4, max_length=9)
     nozzle_temp_min: int | None = None
@@ -232,7 +232,7 @@ class FilamentCreate(FilamentBase):
 class FilamentUpdate(SQLModel):
     brand: str | None = Field(default=None, min_length=1, max_length=100)
     material: str | None = Field(default=None, min_length=1, max_length=50)
-    series: str | None = Field(default=None, max_length=50)
+    series: str | None = Field(default=None, max_length=100)
     color_name: str | None = Field(default=None, min_length=1, max_length=100)
     color_hex: str | None = Field(default=None, min_length=4, max_length=9)
     nozzle_temp_min: int | None = None
@@ -287,6 +287,28 @@ class FilamentStats(SQLModel):
     total_used_g: float
     total_cost: float
     avg_price_per_kg: float | None = None
+
+
+class FilamentCatalogEntry(SQLModel):
+    """One Open Filament Database variant, ready to prefill the filament form."""
+
+    catalog_id: str
+    brand: str
+    material: str
+    series: str | None = None
+    color_name: str
+    color_hex: str
+    nozzle_temp_min: int | None = None
+    nozzle_temp_max: int | None = None
+    bed_temp: int | None = None
+    bambu_info_idx: str | None = None
+    spool_weight_g: float = 1000
+    notes: str | None = None
+
+
+class FilamentCatalogEntriesPublic(SQLModel):
+    data: list[FilamentCatalogEntry]
+    count: int
 
 
 class FilamentBarcode(SQLModel, table=True):

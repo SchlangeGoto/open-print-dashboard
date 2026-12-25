@@ -23,7 +23,10 @@ from app.models import (
     PrintJobSlotClaim,
     Spool,
 )
-from app.services.bambu_catalog import BAMBU_COLOR_NAMES, catalog_series_for
+from app.services.filament_catalog import (
+    catalog_color_name,
+    catalog_series_for,
+)
 from app.services.notifications import notify_print_finished
 
 logger = logging.getLogger("uvicorn.error")
@@ -1207,7 +1210,7 @@ class BambuClient:
             series=series or None,
             color_name=(
                 label
-                or BAMBU_COLOR_NAMES.get(color or "")
+                or catalog_color_name(brand, material, color)
                 or f"{series or material} {color or ''}".strip()
             ),
             color_hex=color or "#9ca3af",

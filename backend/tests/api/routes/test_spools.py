@@ -1736,7 +1736,7 @@ def test_ams_ambiguous_group_creates_a_new_filament(db: Session) -> None:
 
     legacy = Filament(
         brand="Bambu Lab",
-        material="Support",
+        material="PVA",
         color_name="Legacy Support",
         color_hex="#ffffff",
         spool_weight_g=750,
@@ -1750,15 +1750,15 @@ def test_ams_ambiguous_group_creates_a_new_filament(db: Session) -> None:
         db,
         {
             "tray_info_idx": "GFS77",
-            "tray_type": "Support",
+            "tray_type": "PVA",
             "tray_color": "FFFFFF",
-            "tray_sub_brands": "Support G",
+            "tray_sub_brands": "Support for ABS",
             "tray_weight": "1000",
         },
     )
 
     assert found.id != legacy.id
-    assert found.series == "Support G"
+    assert found.series == "Support for ABS"
 
 
 def test_finish_recovers_a_lost_start_row(db: Session, monkeypatch) -> None:
@@ -1964,22 +1964,22 @@ def test_lookup_commits_the_reconciled_weight(
 
     existing = Filament(
         brand="Bambu Lab",
-        material="PA",
-        series="PA-CF",
-        color_name="PA-CF",
-        color_hex="#D7D7D7",
+        material="PVA",
+        series="Support for ABS",
+        color_name="Support for ABS",
+        color_hex="#FFFFFF",
         spool_weight_g=1000,
     )
     db.add(existing)
     db.commit()
     db.refresh(existing)
-    db.add(FilamentBarcode(code="6975337030423", filament_id=existing.id))
+    db.add(FilamentBarcode(code="6975337038078", filament_id=existing.id))
     db.commit()
 
     r = client.post(
         f"{settings.API_V1_STR}/spools/scan/barcode",
         headers=superuser_token_headers,
-        json={"code": "6975337030423", "create": False},
+        json={"code": "6975337038078", "create": False},
     )
     assert r.status_code == 200, r.text
     assert r.json()["filament"]["spool_weight_g"] == 500
@@ -2097,7 +2097,7 @@ def test_ams_no_series_ambiguous_group_creates_a_new_filament(db: Session) -> No
 
     legacy = Filament(
         brand="Bambu Lab",
-        material="Support",
+        material="PVA",
         color_name="Legacy Support",
         color_hex="#ffffff",
         spool_weight_g=1000,
@@ -2111,7 +2111,7 @@ def test_ams_no_series_ambiguous_group_creates_a_new_filament(db: Session) -> No
         db,
         {
             "tray_info_idx": "GFS77",
-            "tray_type": "Support",
+            "tray_type": "PVA",
             "tray_color": "FFFFFF",
             "tray_weight": "1000",
         },

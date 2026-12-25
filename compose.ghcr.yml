@@ -60,6 +60,8 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - BAMBU_CLOUD_MQTT_HOST=${BAMBU_CLOUD_MQTT_HOST:-us.mqtt.bambulab.com}
       - BAMBU_CLOUD_MQTT_PORT=${BAMBU_CLOUD_MQTT_PORT:-8883}
+      - OFD_API_BASE_URL=${OFD_API_BASE_URL:-https://api.openfilamentdatabase.org}
+      - OFD_CACHE_DIR=${OFD_CACHE_DIR:-}
       - APP_VERSION=${APP_VERSION:-dev}
       - UPDATE_GITHUB_TOKEN=${UPDATE_GITHUB_TOKEN:-}
       - UPDATER_DIR=/app/updater

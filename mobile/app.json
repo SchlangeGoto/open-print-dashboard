@@ -40,7 +40,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "OpenPrintDash uses the camera to scan filament barcodes and server pairing QR codes."
+          "cameraPermission": "OpenPrintDash uses the camera to scan filament barcodes and server pairing QR codes.",
+          "recordAudioAndroid": false
         }
       ],
       [

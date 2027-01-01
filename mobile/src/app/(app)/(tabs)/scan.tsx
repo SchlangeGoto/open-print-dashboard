@@ -44,6 +44,14 @@ import { useReducedMotion } from "@/lib/use-reduced-motion";
 const SUCCESS_FLASH_PEAK_OPACITY = 0.38;
 const SUCCESS_FLASH_DURATION_MS = 200;
 
+async function notifyHaptic(type: Haptics.NotificationFeedbackType) {
+  try {
+    await Haptics.notificationAsync(type);
+  } catch {
+    // Haptics are best-effort and may be unavailable on some devices.
+  }
+}
+
 export default function ScanScreen() {
   const { api } = useAuth();
   const router = useRouter();
@@ -191,9 +199,7 @@ export default function ScanScreen() {
         setResult(normalized);
         triggerSuccessFlash();
         playSuccessSound();
-        void Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Success,
-        );
+        void notifyHaptic(Haptics.NotificationFeedbackType.Success);
         return;
       }
 
@@ -206,9 +212,7 @@ export default function ScanScreen() {
         };
         resultRef.current = normalized;
         setResult(normalized);
-        void Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Warning,
-        );
+        void notifyHaptic(Haptics.NotificationFeedbackType.Warning);
         return;
       }
 
@@ -228,13 +232,11 @@ export default function ScanScreen() {
       setResult(normalized);
       triggerSuccessFlash();
       playSuccessSound();
-      void Haptics.notificationAsync(
-        Haptics.NotificationFeedbackType.Success,
-      );
+      void notifyHaptic(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
       if (!focusedRef.current) return;
       setError(formatError(err));
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      void notifyHaptic(Haptics.NotificationFeedbackType.Error);
     } finally {
       scanLock.current = false;
       setBusy(false);
@@ -274,13 +276,11 @@ export default function ScanScreen() {
       setResult(normalized);
       triggerSuccessFlash();
       playSuccessSound();
-      void Haptics.notificationAsync(
-        Haptics.NotificationFeedbackType.Success,
-      );
+      void notifyHaptic(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
       if (!focusedRef.current) return;
       setError(formatError(err));
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      void notifyHaptic(Haptics.NotificationFeedbackType.Error);
     } finally {
       scanLock.current = false;
       setBusy(false);

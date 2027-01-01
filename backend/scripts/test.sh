@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 
 set -e
-set -x
 
 # Tests delete rows. Never let that happen to the development database: require
 # an explicit test database whose name ends in _test.

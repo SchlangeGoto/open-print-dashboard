@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { cn } from "cn";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
@@ -24,6 +24,9 @@ export function SpoolIndicator({
   unknown = false,
 }: Props) {
   const reduced = useReducedMotion();
+  const idPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const fillGradientId = `spool-fill-${idPrefix}`;
+  const bodyGradientId = `spool-body-${idPrefix}`;
   const [mounted, setMounted] = useState(false);
   const pct = unknown
     ? 0
@@ -68,11 +71,11 @@ export function SpoolIndicator({
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <defs>
-          <radialGradient id={`spool-fill-${color.replace("#","")}`} cx="40%" cy="35%" r="65%">
+          <radialGradient id={fillGradientId} cx="40%" cy="35%" r="65%">
             <stop offset="0%" stopColor={color} stopOpacity="0.95" />
             <stop offset="100%" stopColor={color} stopOpacity="0.55" />
           </radialGradient>
-          <radialGradient id={`spool-body-${color.replace("#","")}`} cx="50%" cy="30%" r="70%">
+          <radialGradient id={bodyGradientId} cx="50%" cy="30%" r="70%">
             <stop offset="0%" stopColor="var(--muted)" />
             <stop offset="100%" stopColor="var(--card)" />
           </radialGradient>
@@ -81,7 +84,7 @@ export function SpoolIndicator({
         {/* outer flange */}
         <circle
           cx={size / 2} cy={size / 2} r={outerR}
-          fill={`url(#spool-body-${color.replace("#","")})`}
+          fill={`url(#${bodyGradientId})`}
           stroke="var(--border)"
           strokeWidth="1.5"
         />
@@ -91,7 +94,7 @@ export function SpoolIndicator({
           data-spool-fill-circle="true"
           cx={size / 2} cy={size / 2}
           r={filamentR}
-          fill={`url(#spool-fill-${color.replace("#","")})`}
+          fill={`url(#${fillGradientId})`}
           stroke={color}
           strokeWidth="0.5"
           style={{

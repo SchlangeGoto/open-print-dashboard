@@ -302,7 +302,7 @@ export default function SetupPage() {
           <div className="mb-4 inline-flex rounded-2xl bg-primary/10 p-4 ring-1 ring-primary/20">
             <SpoolMark className="size-9 text-primary" />
           </div>
-          <h1 className="text-2xl font-bold">Setup Open Print Dashboard</h1>
+          <h1 className="text-2xl font-bold">Setup OpenPrintDash</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Let&apos;s get everything configured
           </p>

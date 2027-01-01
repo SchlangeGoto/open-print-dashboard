@@ -18,7 +18,7 @@ export function AuthLayout({ title, description, children, footer }: AuthLayoutP
         <div className="mb-6 text-center">
           <Link
             href="/"
-            aria-label="Open Print Dashboard home"
+            aria-label="OpenPrintDash home"
             className="inline-flex size-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/20"
           >
             <SpoolMark className="size-8 text-primary" />

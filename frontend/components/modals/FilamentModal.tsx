@@ -51,96 +51,96 @@ export default function FilamentModal({
     ? spools.find((spool) => spool.id === selectedSpool.id) ?? null
     : null;
 
+  if (currentSpool) {
+    return (
+      <SpoolModal
+        spool={currentSpool}
+        filament={filament}
+        onClose={() => setSelectedSpool(null)}
+      />
+    );
+  }
+
   return (
-    <>
-      <Dialog
-        open={!!filament}
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-      >
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-start gap-3 pr-10">
-              <span
-                className="size-10 shrink-0 rounded-xl border-2 border-border"
-                style={{ backgroundColor: filament?.color_hex }}
-              />
-              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <span className="min-w-0 break-words">
-                  {filament?.color_name}
-                </span>
-                <Badge variant="secondary">{filament?.material}</Badge>
+    <Dialog
+      open={!!filament}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-start gap-3 pr-10">
+            <span
+              className="size-10 shrink-0 rounded-xl border-2 border-border"
+              style={{ backgroundColor: filament?.color_hex }}
+            />
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <span className="min-w-0 break-words">
+                {filament?.color_name}
               </span>
-            </DialogTitle>
-            <DialogDescription>{filament?.brand}</DialogDescription>
-          </DialogHeader>
+              <Badge variant="secondary">{filament?.material}</Badge>
+            </span>
+          </DialogTitle>
+          <DialogDescription>{filament?.brand}</DialogDescription>
+        </DialogHeader>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {stats.map(({ label, value }) => (
-              <div key={label} className="rounded-lg border bg-muted/40 p-3">
-                <p className="mb-0.5 text-[10px] text-muted-foreground">{label}</p>
-                <p className="break-words text-sm font-medium">{value}</p>
-              </div>
-            ))}
-          </div>
-
-          {spools.length > 0 ? (
-            <div>
-              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Spools ({spools.length})
-              </p>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {spools.map((spool) => {
-                  const unknown = Boolean(spool.remaining_unknown);
-                  const pct = unknown
-                    ? 0
-                    : Math.round(
-                        (spool.remaining_g / spool.total_weight_g) * 100,
-                      );
-                  return (
-                    <button
-                      key={spool.id}
-                      type="button"
-                      className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border bg-muted/40 p-3 transition-colors hover:border-primary/40"
-                      onClick={() => setSelectedSpool(spool)}
-                    >
-                      <SpoolIndicator
-                        remaining={spool.remaining_g}
-                        total={spool.total_weight_g}
-                        color={filament?.color_hex ?? "#555"}
-                        size={72}
-                        unknown={unknown}
-                      />
-                      <div className="text-center">
-                        <p className="text-xs font-medium">
-                          {unknown ? "Unknown" : formatWeight(spool.remaining_g)}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {unknown ? "Weight unknown" : `${pct}%`}
-                        </p>
-                        {spool.active ? (
-                          <Badge variant="success" className="mt-1 text-[9px]">
-                            Active
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {stats.map(({ label, value }) => (
+            <div key={label} className="rounded-lg border bg-muted/40 p-3">
+              <p className="mb-0.5 text-[10px] text-muted-foreground">{label}</p>
+              <p className="break-words text-sm font-medium">{value}</p>
             </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+          ))}
+        </div>
 
-      {currentSpool ? (
-        <SpoolModal
-          spool={currentSpool}
-          filament={filament}
-          onClose={() => setSelectedSpool(null)}
-        />
-      ) : null}
-    </>
+        {spools.length > 0 ? (
+          <div>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Spools ({spools.length})
+            </p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {spools.map((spool) => {
+                const unknown = Boolean(spool.remaining_unknown);
+                const pct = unknown
+                  ? 0
+                  : Math.round(
+                      (spool.remaining_g / spool.total_weight_g) * 100,
+                    );
+                return (
+                  <button
+                    key={spool.id}
+                    type="button"
+                    className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border bg-muted/40 p-3 transition-colors hover:border-primary/40"
+                    onClick={() => setSelectedSpool(spool)}
+                  >
+                    <SpoolIndicator
+                      remaining={spool.remaining_g}
+                      total={spool.total_weight_g}
+                      color={filament?.color_hex ?? "#555"}
+                      size={72}
+                      unknown={unknown}
+                    />
+                    <div className="text-center">
+                      <p className="text-xs font-medium">
+                        {unknown ? "Unknown" : formatWeight(spool.remaining_g)}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {unknown ? "Weight unknown" : `${pct}%`}
+                      </p>
+                      {spool.active ? (
+                        <Badge variant="success" className="mt-1 text-[9px]">
+                          Active
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }

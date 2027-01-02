@@ -8,6 +8,8 @@
  */
 const DEMO_FLAG = process.env.NEXT_PUBLIC_DEMO_MODE;
 
+// Keep in sync with the inlined guard in `createApi()` (`lib/api.ts`), which
+// duplicates this expression so Turbopack can DCE the dynamic `demo-api` import.
 export const DEMO_AVAILABLE =
   DEMO_FLAG === "true" ||
   (process.env.NODE_ENV === "development" && DEMO_FLAG !== "false");

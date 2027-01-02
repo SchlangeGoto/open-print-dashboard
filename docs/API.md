@@ -16,6 +16,15 @@ Moving it to an httpOnly cookie is a follow-up.
 `GET /prints/active` filters on it and the print-job sync uses it to decide
 when a print has started or finished.
 
+## Filament catalog
+
+Barcode lookups (`POST /spools/scan/barcode`) and the Add Filament picker
+(`GET /filaments/catalog/search?q=...`) use the public Open Filament Database
+dataset. The backend downloads it once, caches it under the data volume and
+refreshes it daily; `OFD_API_BASE_URL` overrides the source and setting it empty
+uses only the cached copy. When the catalog is unavailable, barcode scans fall
+back to unknown-barcode onboarding and the picker returns no results.
+
 ## Updates
 
 `GET /system/update` reports the running version, the latest stable GitHub

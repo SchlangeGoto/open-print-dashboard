@@ -160,7 +160,21 @@ def update_password_me(
     """
     if is_demo_account(current_user):
         raise HTTPException(status_code=403, detail="Disabled in demo mode")
-    verified, _ = verify_password(body.current_password, current_user.hashed_password)
+    # Lock the user before checking credentials or touching tokens, matching
+    # the refresh and admin update paths.
+    user = session.exec(
+        select(User)
+        .where(User.id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+    if not user.is_active:
+        raise HTTPException(
+            status_code=401,
+            detail="Inactive user",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    verified, _ = verify_password(body.current_password, user.hashed_password)
     if not verified:
         raise HTTPException(status_code=400, detail="Incorrect password")
     if body.current_password == body.new_password:
@@ -168,9 +182,10 @@ def update_password_me(
             status_code=400,
             detail="New password cannot be the same as the current one",
         )
-    current_user.hashed_password = get_password_hash(body.new_password)
-    session.add(current_user)
-    crud.revoke_user_refresh_tokens(session=session, user_id=current_user.id)
+    user.hashed_password = get_password_hash(body.new_password)
+    user.password_reset_jti = None
+    session.add(user)
+    crud.revoke_user_refresh_tokens(session=session, user_id=user.id)
     session.commit()
     return Message(message="Password updated successfully")
 

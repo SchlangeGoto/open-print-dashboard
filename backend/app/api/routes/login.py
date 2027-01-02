@@ -1,8 +1,11 @@
+import threading
+import time
 import uuid
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import or_
@@ -38,6 +41,73 @@ from app.utils import (
 router = APIRouter(tags=["login"])
 
 REFRESH_TOKEN_RETENTION_DAYS = 30
+PASSWORD_RECOVERY_IP_RATE_LIMIT = 10
+PASSWORD_RECOVERY_EMAIL_RATE_LIMIT = 5
+PASSWORD_RECOVERY_RATE_WINDOW_SECONDS = 300.0
+PASSWORD_RECOVERY_MAX_RATE_LIMIT_KEYS = 4096
+
+_recovery_rate_lock = threading.Lock()
+_recovery_ip_attempts: OrderedDict[str, list[float]] = OrderedDict()
+_recovery_email_attempts: OrderedDict[str, list[float]] = OrderedDict()
+
+
+def reset_password_recovery_rate_limit() -> None:
+    """Clear in-memory password-recovery throttling state, for tests."""
+    with _recovery_rate_lock:
+        _recovery_ip_attempts.clear()
+        _recovery_email_attempts.clear()
+
+
+def _prune_attempts(
+    buckets: OrderedDict[str, list[float]], key: str, cutoff: float
+) -> list[float] | None:
+    attempts = buckets.get(key)
+    if attempts is None:
+        return None
+    fresh = [stamp for stamp in attempts if stamp > cutoff]
+    if not fresh:
+        del buckets[key]
+        return None
+    buckets[key] = fresh
+    buckets.move_to_end(key)
+    return fresh
+
+
+def _record_attempt(
+    buckets: OrderedDict[str, list[float]], key: str, now: float
+) -> None:
+    attempts = buckets.get(key)
+    if attempts is None:
+        if len(buckets) >= PASSWORD_RECOVERY_MAX_RATE_LIMIT_KEYS:
+            buckets.popitem(last=False)
+        buckets[key] = [now]
+    else:
+        attempts.append(now)
+        buckets.move_to_end(key)
+
+
+def _allow_password_recovery_attempt(ip_key: str, email_key: str, now: float) -> bool:
+    cutoff = now - PASSWORD_RECOVERY_RATE_WINDOW_SECONDS
+    with _recovery_rate_lock:
+        ip_attempts = _prune_attempts(_recovery_ip_attempts, ip_key, cutoff)
+        email_attempts = _prune_attempts(_recovery_email_attempts, email_key, cutoff)
+        if (
+            ip_attempts is not None
+            and len(ip_attempts) >= PASSWORD_RECOVERY_IP_RATE_LIMIT
+        ) or (
+            email_attempts is not None
+            and len(email_attempts) >= PASSWORD_RECOVERY_EMAIL_RATE_LIMIT
+        ):
+            return False
+        _record_attempt(_recovery_ip_attempts, ip_key, now)
+        _record_attempt(_recovery_email_attempts, email_key, now)
+        return True
+
+
+def _client_ip(request: Request) -> str:
+    if request.client is None or not request.client.host:
+        return "unknown"
+    return request.client.host[:64]
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -114,7 +184,12 @@ def login_access_token(
     # Serialize with deactivation, which locks the user before revoking
     # tokens. Without this, a login could insert a new token after the
     # revocation statement and survive account deactivation.
-    user = session.exec(select(User).where(User.id == user.id).with_for_update()).one()
+    user = session.exec(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     return issue_token_pair(session, user)
@@ -140,10 +215,16 @@ def refresh_access_token(session: SessionDep, body: RefreshTokenRequest) -> Toke
     # refresh and a deactivation that touch the same rows must not deadlock,
     # and no new token may be inserted after deactivation revoked them.
     user = session.exec(
-        select(User).where(User.id == found.user_id).with_for_update()
+        select(User)
+        .where(User.id == found.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).first()
     stored = session.exec(
-        select(RefreshToken).where(RefreshToken.id == found.id).with_for_update()
+        select(RefreshToken)
+        .where(RefreshToken.id == found.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).first()
     if not user or not stored:
         raise _refresh_error("Invalid refresh token")
@@ -207,25 +288,48 @@ def test_token(current_user: CurrentUser) -> Any:
     "/password-recovery/{email}",
     dependencies=[Depends(reject_in_demo_mode)],
 )
-def recover_password(email: str, session: SessionDep) -> Message:
+def recover_password(
+    email: str,
+    session: SessionDep,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> Message:
     """
     Password Recovery.
     """
-    user = crud.get_user_by_email(session=session, email=email)
+    ip_key = _client_ip(request)
+    email_key = email.strip().lower()[:255]
+    if not _allow_password_recovery_attempt(ip_key, email_key, time.monotonic()):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many password recovery attempts. Try again later.",
+            headers={"Retry-After": str(int(PASSWORD_RECOVERY_RATE_WINDOW_SECONDS))},
+        )
+    # Lock the user row so concurrent deactivation cannot be overwritten with a
+    # fresh password_reset_jti.
+    user = session.exec(
+        select(User)
+        .where(User.email == email)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
 
     # Always return the same response to prevent email enumeration attacks.
-    # Only send an email if the user actually exists and email is configured.
-    if user and settings.emails_enabled:
+    # Only send an email if the user actually exists, is active, and email is
+    # configured. Send in a background task to avoid an SMTP timing oracle.
+    if user and user.is_active and settings.emails_enabled:
         jti = uuid.uuid4().hex
+        user_email = user.email
         user.password_reset_jti = jti
         session.add(user)
         session.commit()
-        password_reset_token = generate_password_reset_token(email=email, jti=jti)
+        password_reset_token = generate_password_reset_token(email=user_email, jti=jti)
         email_data = generate_reset_password_email(
-            email_to=user.email, email=email, token=password_reset_token
+            email_to=user_email, email=user_email, token=password_reset_token
         )
-        send_email(
-            email_to=user.email,
+        background_tasks.add_task(
+            send_email,
+            email_to=user_email,
             subject=email_data.subject,
             html_content=email_data.html_content,
         )
@@ -242,7 +346,14 @@ def reset_password(session: SessionDep, body: NewPassword) -> Message:
     payload = verify_password_reset_token(token=body.token)
     if not payload:
         raise HTTPException(status_code=400, detail="Invalid token")
-    user = crud.get_user_by_email(session=session, email=payload["email"])
+    # Lock the user row before checking active status and jti so concurrent
+    # resets with the same single-use link cannot both succeed.
+    user = session.exec(
+        select(User)
+        .where(User.email == payload["email"])
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
     if not user:
         # Don't reveal that the user doesn't exist - use the same error as an
         # invalid token.

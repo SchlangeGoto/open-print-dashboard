@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Generator
 from datetime import UTC, datetime
 from typing import Annotated
@@ -57,9 +58,15 @@ def get_current_user(session: SessionDep, token: TokenDep) -> User:
         token_data = TokenPayload(**payload)
     except (InvalidTokenError, ValidationError):
         raise CREDENTIALS_ERROR
+    if "type" in payload and token_data.type != "access":
+        raise CREDENTIALS_ERROR
     if token_data.sub is None:
         raise CREDENTIALS_ERROR
-    user = session.get(User, token_data.sub)
+    try:
+        user_id = uuid.UUID(token_data.sub)
+    except ValueError:
+        raise CREDENTIALS_ERROR
+    user = session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if not user.is_active:

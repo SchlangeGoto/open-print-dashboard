@@ -5,6 +5,7 @@ import {
   useContext,
   useState,
   useEffect,
+  useRef,
   ReactNode,
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
@@ -56,10 +57,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const [demo, setDemo] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const authEpochRef = useRef(0);
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
+    const epoch = authEpochRef.current;
+
     // Demo mode skips the whole login/setup flow. `isDemoActive` is the source
     // of truth so opting out in one tab survives reloads.
     if (DEMO_AVAILABLE && isDemoActive()) {
@@ -81,11 +85,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api
       .getMe()
       .then((me) => {
+        if (authEpochRef.current !== epoch) return;
         const name = me.full_name || me.email;
         window.localStorage.setItem(USERNAME_KEY, name);
         setUsername(name);
       })
       .catch((error) => {
+        if (authEpochRef.current !== epoch) return;
         // A 401/403 means the session is really gone. A transport error or a
         // 5xx is not a logout: keep the tokens and the cached name so the
         // layout does not redirect to the login screen.
@@ -98,13 +104,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUsername(null);
         }
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (authEpochRef.current !== epoch) return;
+        setIsLoading(false);
+      });
+
+    return () => {
+      authEpochRef.current += 1;
+    };
   }, []);
 
   useEffect(() => {
     function handleSessionExpired() {
+      authEpochRef.current += 1;
       window.localStorage.removeItem(USERNAME_KEY);
       setUsername(null);
+      setIsLoading(false);
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
     return () =>
@@ -124,11 +139,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [username, isLoading, pathname, router]);
 
   function login(name: string) {
+    authEpochRef.current += 1;
     window.localStorage.setItem(USERNAME_KEY, name);
     setUsername(name);
+    setIsLoading(false);
   }
 
   async function logout() {
+    authEpochRef.current += 1;
     const revoked = await api.logout();
     clearTokens();
     if (demo) {
@@ -137,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     window.localStorage.removeItem(USERNAME_KEY);
     setUsername(null);
+    setIsLoading(false);
     if (!revoked) {
       toast.error(
         "Signed out locally, but the server could not be reached. The old session may still be valid.",
@@ -147,6 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function enterDemo() {
     if (!DEMO_AVAILABLE) return;
+    authEpochRef.current += 1;
     // Best effort: do not leave a real session behind when switching to demo.
     void api.logout();
     enableDemo();
@@ -159,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function exitDemo() {
     if (!DEMO_AVAILABLE) return;
+    authEpochRef.current += 1;
     disableDemo();
     // Remove demo edits and force a full reload so the login/setup pages do
     // not inherit any stale demo state from the mounted tree.

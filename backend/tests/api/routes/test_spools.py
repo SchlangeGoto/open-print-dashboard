@@ -4061,6 +4061,66 @@ def test_put_active_unloads_the_other_spool(
     assert db.get(Spool, first.id).active is False  # type: ignore[union-attr]
 
 
+def test_put_spool_ignores_printer_id(
+    client: TestClient,
+    db: Session,
+    superuser_token_headers: dict[str, str],
+) -> None:
+    first_printer = _create_printer(db)
+    second_printer = _create_printer(db)
+    unloaded = Spool(
+        total_weight_g=1000,
+        remaining_g=1000,
+        active=False,
+        printer_id=None,
+    )
+    loaded = Spool(
+        total_weight_g=1000,
+        remaining_g=1000,
+        active=True,
+        printer_id=first_printer.id,
+    )
+    db.add(unloaded)
+    db.add(loaded)
+    db.commit()
+    db.refresh(unloaded)
+    db.refresh(loaded)
+
+    # SpoolUpdate ignores printer_id, so passing one cannot satisfy activation.
+    rejected = client.put(
+        f"{settings.API_V1_STR}/spools/{unloaded.id}",
+        headers=superuser_token_headers,
+        json={"printer_id": str(first_printer.id), "active": True},
+    )
+    assert rejected.status_code == 422, rejected.text
+
+    # Editing a loaded spool with a different or null printer_id leaves it on its printer.
+    reassigned = client.put(
+        f"{settings.API_V1_STR}/spools/{loaded.id}",
+        headers=superuser_token_headers,
+        json={"printer_id": str(second_printer.id), "notes": "kept printer"},
+    )
+    assert reassigned.status_code == 200, reassigned.text
+
+    cleared = client.put(
+        f"{settings.API_V1_STR}/spools/{loaded.id}",
+        headers=superuser_token_headers,
+        json={"printer_id": None, "active": True},
+    )
+    assert cleared.status_code == 200, cleared.text
+
+    db.expire_all()
+    stored_unloaded = db.get(Spool, unloaded.id)
+    stored_loaded = db.get(Spool, loaded.id)
+    assert stored_unloaded is not None
+    assert stored_unloaded.active is False
+    assert stored_unloaded.printer_id is None
+    assert stored_loaded is not None
+    assert stored_loaded.active is True
+    assert stored_loaded.printer_id == first_printer.id
+    assert stored_loaded.notes == "kept printer"
+
+
 def test_multi_material_print_attributes_each_filament(
     db: Session, monkeypatch
 ) -> None:

@@ -502,11 +502,10 @@ def update_spool(
     # Deactivate the previous active spool only when transitioning active=True
     # so the partial unique index never sees two active rows in one flush,
     # without disturbing other spools seated in AMS trays on the same printer.
-    target_printer = update_dict.get("printer_id", spool.printer_id)
     activating = bool(update_dict.get("active")) and not spool.active
-    if activating and target_printer is not None:
+    if activating and spool.printer_id is not None:
         _deactivate_other_spools(
-            session=session, printer_id=target_printer, keep_id=spool.id
+            session=session, printer_id=spool.printer_id, keep_id=spool.id
         )
     spool.sqlmodel_update(update_dict)
     if "remaining_g" in update_dict:
@@ -515,13 +514,6 @@ def update_spool(
     if "active" in update_dict and not spool.active:
         spool.printer_id = None
         _delete_spool_trays(session=session, spool_ids=[spool.id])
-    # Re-assert after applying the patch: the input may clear printer_id and
-    # set active at the same time, which the pre-update check cannot see.
-    if spool.active and spool.printer_id is None:
-        raise HTTPException(
-            status_code=422,
-            detail="Load the spool into a printer before activating it",
-        )
     if spool.remaining_unknown and spool.remaining_g > spool.total_weight_g:
         # An AMS-created spool keeps a nominal placeholder. Follow a reduced
         # capacity instead of rejecting a field the user never set.

@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import or_
+from sqlalchemy import delete, or_
 from sqlmodel import Session, col, select
 
 from app import crud
@@ -125,25 +125,27 @@ def _refresh_error(detail: str) -> HTTPException:
     )
 
 
-def _revoke_all_refresh_tokens(session: Session, user_id: uuid.UUID) -> None:
+def _revoke_all_refresh_tokens(
+    session: Session, user_id: uuid.UUID, *, user: User | None = None
+) -> None:
     """Revoke every session and pending pairing token for the user."""
-    crud.revoke_user_refresh_tokens(session=session, user_id=user_id)
+    crud.revoke_user_refresh_tokens(session=session, user_id=user_id, user=user)
 
 
 def _purge_stale_refresh_tokens(session: Session, user_id: uuid.UUID) -> None:
     now = datetime.now(UTC)
     cutoff = now - timedelta(days=REFRESH_TOKEN_RETENTION_DAYS)
-    stale = session.exec(
-        select(RefreshToken).where(
-            RefreshToken.user_id == user_id,
+    session.execute(
+        delete(RefreshToken)
+        .where(
+            col(RefreshToken.user_id) == user_id,
             or_(
                 col(RefreshToken.expires_at) < now,
                 col(RefreshToken.revoked_at) < cutoff,
             ),
         )
-    ).all()
-    for token in stale:
-        session.delete(token)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def issue_token_pair(session: Session, user: User) -> Token:
@@ -242,7 +244,7 @@ def refresh_access_token(session: SessionDep, body: RefreshTokenRequest) -> Toke
             # A racing tab or a retried request. Reject the old token but do
             # not punish the other active sessions.
             raise _refresh_error("Refresh token already rotated")
-        _revoke_all_refresh_tokens(session, stored.user_id)
+        _revoke_all_refresh_tokens(session, stored.user_id, user=user)
         session.commit()
         raise _refresh_error("Refresh token reuse detected")
 
@@ -367,12 +369,14 @@ def reset_password(session: SessionDep, body: NewPassword) -> Message:
         # account was recreated with this email.
         raise HTTPException(status_code=400, detail="Invalid token")
     # Burn the link in the same transaction as the password change.
+    # The user row is already locked above with FOR UPDATE.
     user.password_reset_jti = None
     session.add(user)
     crud.update_user(
         session=session,
         db_user=user,
         user_in=UserUpdate(password=body.new_password),
+        lock_user=False,
     )
     return Message(message="Password updated successfully")
 

@@ -28,14 +28,15 @@ def get_setup_status(session: SessionDep) -> Any:
             demo_password=settings.DEMO_USER_PASSWORD,
         )
     user_created = crud.count_users(session=session) > 0
-    bambu_logged_in = crud.get_cloud_token(session=session) is not None
-    printer_configured = crud.count_printers(session=session) > 0
-    skipped = session.get(AppSetting, "setup_skipped") is not None
-    return SetupStatus(
-        user_created=user_created,
-        setup_complete=user_created
-        and (skipped or (bambu_logged_in and printer_configured)),
+    if not user_created:
+        return SetupStatus(user_created=False, setup_complete=False)
+    if session.get(AppSetting, "setup_skipped") is not None:
+        return SetupStatus(user_created=True, setup_complete=True)
+    setup_complete = (
+        crud.count_printers(session=session) > 0
+        and crud.get_cloud_token(session=session) is not None
     )
+    return SetupStatus(user_created=True, setup_complete=setup_complete)
 
 
 @router.get(

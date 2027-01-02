@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import delete
+from sqlalchemy import case, delete, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, col, func, select
 
@@ -46,14 +46,21 @@ def create_user(*, session: Session, user_create: UserCreate) -> User:
     return db_obj
 
 
-def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> Any:
-    # Lock the user before touching tokens, matching the refresh path.
-    db_user = session.exec(
-        select(User)
-        .where(User.id == db_user.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).one()
+def update_user(
+    *,
+    session: Session,
+    db_user: User,
+    user_in: UserUpdate,
+    lock_user: bool = True,
+) -> Any:
+    if lock_user:
+        # Lock the user before touching tokens, matching the refresh path.
+        db_user = session.exec(
+            select(User)
+            .where(User.id == db_user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).one()
     user_data = user_in.model_dump(exclude_unset=True)
     password_changed = "password" in user_data
     deactivated = user_data.get("is_active") is False and db_user.is_active
@@ -71,7 +78,7 @@ def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> Any:
         # refresh token that was issued before it was disabled.
         # Do it in the same transaction so a failure cannot leave the password
         # changed with live refresh tokens.
-        revoke_user_refresh_tokens(session=session, user_id=db_user.id)
+        revoke_user_refresh_tokens(session=session, user_id=db_user.id, user=db_user)
         if deactivated:
             # Do not keep sending print titles to a disabled account.
             session.execute(
@@ -114,10 +121,15 @@ def count_users(*, session: Session) -> int:
     return session.exec(select(func.count()).select_from(User)).one()
 
 
-def revoke_user_refresh_tokens(*, session: Session, user_id: uuid.UUID) -> None:
+def revoke_user_refresh_tokens(
+    *, session: Session, user_id: uuid.UUID, user: User | None = None
+) -> None:
     """Revoke every active refresh token for a user."""
     now = get_datetime_utc()
-    user = session.get(User, user_id)
+    if user is None:
+        user = session.get(User, user_id)
+    elif user.id != user_id:
+        raise ValueError("user.id must match user_id")
     if user:
         # Access tokens issued before this instant stop working too.
         user.sessions_revoked_at = now
@@ -127,15 +139,14 @@ def revoke_user_refresh_tokens(*, session: Session, user_id: uuid.UUID) -> None:
         # Flush the user update while its row is locked, before enumerating
         # tokens. Do not rely on autoflush for the lock order.
         session.flush()
-    tokens = session.exec(
-        select(RefreshToken).where(
-            RefreshToken.user_id == user_id,
+    session.execute(
+        update(RefreshToken)
+        .where(
+            col(RefreshToken.user_id) == user_id,
             col(RefreshToken.revoked_at).is_(None),
         )
-    ).all()
-    for token in tokens:
-        token.revoked_at = now
-        session.add(token)
+        .values(revoked_at=now)
+    )
     pairing_tokens = session.exec(
         select(PairingToken).where(
             PairingToken.user_id == user_id,
@@ -344,42 +355,49 @@ def clear_cloud_credentials(*, session: Session) -> None:
 def get_filament_stats(*, session: Session, filament_id: uuid.UUID) -> FilamentStats:
     # An unknown weight is not stock: counting the placeholder capacity would
     # report filament that may not exist.
-    known = (
-        select(Spool).where(
-            Spool.filament_id == filament_id,
-            col(Spool.remaining_unknown).is_(False),
-        )
-    ).subquery()
-    remaining_g = session.exec(select(func.sum(known.c.remaining_g))).first() or 0
-    total_g = session.exec(select(func.sum(known.c.total_weight_g))).first() or 0
-    spool_count = session.exec(
-        select(func.count()).select_from(Spool).where(Spool.filament_id == filament_id)
+    spool_row = session.exec(
+        select(
+            func.coalesce(
+                func.sum(
+                    case(
+                        (col(Spool.remaining_unknown).is_(False), Spool.remaining_g),
+                        else_=0.0,
+                    )
+                ),
+                0.0,
+            ),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            col(Spool.remaining_unknown).is_(False),
+                            Spool.total_weight_g,
+                        ),
+                        else_=0.0,
+                    )
+                ),
+                0.0,
+            ),
+            func.count(),
+        ).where(Spool.filament_id == filament_id)
     ).one()
+    remaining_g = float(spool_row[0] or 0)
+    total_g = float(spool_row[1] or 0)
+    spool_count = int(spool_row[2] or 0)
     # Per-filament usage rows are indexed by filament, so stats no longer
     # scan and parse every print job. A job whose AMS mapping never resolved
     # has no row here on purpose: its stock was never reduced either, and the
     # print history still shows it.
-    print_count = session.exec(
-        select(func.count())
-        .select_from(PrintJobFilamentUsage)
-        .where(PrintJobFilamentUsage.filament_id == filament_id)
+    usage_row = session.exec(
+        select(
+            func.count(),
+            func.coalesce(func.sum(PrintJobFilamentUsage.weight_g), 0.0),
+            func.coalesce(func.sum(PrintJobFilamentUsage.cost), 0.0),
+        ).where(PrintJobFilamentUsage.filament_id == filament_id)
     ).one()
-    total_used_g = (
-        session.exec(
-            select(func.sum(PrintJobFilamentUsage.weight_g)).where(
-                PrintJobFilamentUsage.filament_id == filament_id
-            )
-        ).first()
-        or 0
-    )
-    total_cost = (
-        session.exec(
-            select(func.sum(PrintJobFilamentUsage.cost)).where(
-                PrintJobFilamentUsage.filament_id == filament_id
-            )
-        ).first()
-        or 0
-    )
+    print_count = int(usage_row[0] or 0)
+    total_used_g = float(usage_row[1] or 0)
+    total_cost = float(usage_row[2] or 0)
     recent_prices = session.exec(
         select(Spool.price_per_kg)
         .where(Spool.filament_id == filament_id)

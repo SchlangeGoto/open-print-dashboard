@@ -185,7 +185,7 @@ def update_password_me(
     user.hashed_password = get_password_hash(body.new_password)
     user.password_reset_jti = None
     session.add(user)
-    crud.revoke_user_refresh_tokens(session=session, user_id=user.id)
+    crud.revoke_user_refresh_tokens(session=session, user_id=user.id, user=user)
     session.commit()
     return Message(message="Password updated successfully")
 

@@ -81,6 +81,7 @@ def _sign_out_wins_over(
     errors: list[BaseException] = []
 
     def fake_login(code: str | None = None) -> None:
+        del code
         entered.set()
         if not release.wait(5):
             raise TimeoutError("login was never released")

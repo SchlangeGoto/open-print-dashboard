@@ -9,8 +9,8 @@ from app.api.routes import system
 from app.core.config import settings
 from app.core.demo_seed import (
     DEMO_FILAMENTS,
-    DEMO_PRINTS,
     DEMO_PRINTERS,
+    DEMO_PRINTS,
     DEMO_SPOOLS,
     seed_demo_data,
 )

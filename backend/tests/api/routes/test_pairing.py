@@ -288,7 +288,6 @@ def test_password_change_revokes_pairing_tokens(
 
 def test_inactive_user_cannot_redeem(
     client: TestClient,
-    superuser_token_headers: dict[str, str],
     db: Session,
 ) -> None:
     user_id, _password, headers = create_normal_user_session(client, db)

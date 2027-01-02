@@ -1,6 +1,7 @@
 import logging
 import os
 import secrets
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -135,15 +136,27 @@ class Settings(BaseSettings):
 
         key = secrets.token_hex(32)
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Write atomically: a crash mid-write must not leave a truncated key
-        # that the next start replaces, invalidating every session.
-        tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        tmp_path.write_text(key + "\n")
+        # Write atomically with 0600 from creation (O_CREAT | O_EXCL via mkstemp)
+        # so the key is never world-readable or written through a predictable
+        # temp path/symlink, and a crash mid-write cannot truncate the key.
+        fd, raw_tmp_path = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+        )
+        tmp_path = Path(raw_tmp_path)
         try:
-            tmp_path.chmod(0o600)
-        except OSError:
-            pass
-        os.replace(tmp_path, path)
+            with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+                tmp_file.write(key + "\n")
+            try:
+                tmp_path.chmod(0o600)
+            except OSError:
+                pass
+            os.replace(tmp_path, path)
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         data["SECRET_KEY"] = key
         logger.warning(
             "No usable SECRET_KEY configured; generated one at %s. Keep this "

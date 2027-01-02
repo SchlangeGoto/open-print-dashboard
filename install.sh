@@ -242,7 +242,10 @@ read_env() {
 
 if [ "$EXISTING_ENV" = 1 ]; then
   env_backup=".env.bak.$(date +%s)"
-  cp .env "$env_backup"
+  (
+    umask 077
+    cp .env "$env_backup"
+  )
   chmod 600 "$env_backup"
   # Keep only the two newest snapshots so repeated --force runs do not pile up
   # full copies of the secrets file.
@@ -345,26 +348,35 @@ managed_env() {
 }
 
 umask 077
+env_tmp=$(mktemp ".env.tmp.XXXXXX")
+retained=""
+cleanup_env_tmp() {
+  rm -f "$env_tmp" ${retained:+"$retained"}
+}
+trap cleanup_env_tmp EXIT
 if [ "$EXISTING_ENV" = 1 ]; then
   managed_pattern=$(printf '%s|' "${MANAGED_KEYS[@]}")
   managed_pattern=${managed_pattern%|}
   # Drop the keys this run sets, keep every other line verbatim (including
   # comments and blank lines), then append the managed values. Order in .env
   # does not matter to Compose.
-  retained=$(mktemp)
+  retained=$(mktemp ".env.retained.XXXXXX")
   grep -vE "^(${managed_pattern})=" .env > "$retained" || true
   if grep -qxF '# COMPOSE_PROFILES=updater # auto-disabled: release had no updater image' "$retained"; then
     # Previous install only disabled the sidecar because that release lacked an
     # updater image; retry it on the new tag.
     sed -i 's/^# COMPOSE_PROFILES=updater # auto-disabled: release had no updater image$/COMPOSE_PROFILES=updater/' "$retained"
   fi
-  managed_env > .env
-  cat "$retained" >> .env
+  managed_env > "$env_tmp"
+  cat "$retained" >> "$env_tmp"
   rm -f "$retained"
+  retained=""
 else
-  managed_env > .env
+  managed_env > "$env_tmp"
 fi
-chmod 600 .env
+chmod 600 "$env_tmp"
+mv "$env_tmp" .env
+trap - EXIT
 umask 022
 
 if [ "$PROXY" = "existing" ]; then
@@ -497,7 +509,8 @@ ${REMOTE_HINT}
   Port forwarding
     Forward only the ports your proxy listens on (normally 80/443). If the
     proxy is on another machine, restrict ${APP_PORT} and ${API_PORT} to that
-    machine with a firewall rule.
+    machine with a firewall rule, and set FORWARDED_ALLOW_IPS in .env to that
+    proxy's IP address (defaults only trust loopback and 172.16.0.0/12).
 
 GUIDE
 fi

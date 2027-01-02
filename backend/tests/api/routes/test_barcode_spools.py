@@ -424,6 +424,7 @@ def test_confirm_applies_the_default_after_a_mapping_conflict(
     existing_id = existing.id
 
     def conflict_link(*, session: Session, code: str, filament: Filament) -> Filament:
+        del code, filament
         # The other request committed its mapping first; this one rolls back
         # its own filament and continues with the winner. Re-read it through
         # the request session instead of leaking the test session's object.

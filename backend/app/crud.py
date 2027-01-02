@@ -48,7 +48,12 @@ def create_user(*, session: Session, user_create: UserCreate) -> User:
 
 def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> Any:
     # Lock the user before touching tokens, matching the refresh path.
-    session.exec(select(User).where(User.id == db_user.id).with_for_update()).one()
+    db_user = session.exec(
+        select(User)
+        .where(User.id == db_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
     user_data = user_in.model_dump(exclude_unset=True)
     password_changed = "password" in user_data
     deactivated = user_data.get("is_active") is False and db_user.is_active
@@ -116,6 +121,8 @@ def revoke_user_refresh_tokens(*, session: Session, user_id: uuid.UUID) -> None:
     if user:
         # Access tokens issued before this instant stop working too.
         user.sessions_revoked_at = now
+        # Invalidate any outstanding password-reset link alongside sessions.
+        user.password_reset_jti = None
         session.add(user)
         # Flush the user update while its row is locked, before enumerating
         # tokens. Do not rely on autoflush for the lock order.

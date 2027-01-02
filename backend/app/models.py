@@ -62,10 +62,24 @@ class UserUpdate(SQLModel):
     full_name: str | None = Field(default=None, max_length=255)
     password: str | None = Field(default=None, min_length=8, max_length=128)
 
+    @model_validator(mode="after")
+    def _reject_null_non_nullable_fields(self) -> "UserUpdate":
+        for field in ("email", "is_active", "is_superuser", "password"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
 
 class UserUpdateMe(SQLModel):
     full_name: str | None = Field(default=None, max_length=255)
     email: EmailStr | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _reject_null_non_nullable_fields(self) -> "UserUpdateMe":
+        for field in ("email",):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
 
 
 class UpdatePassword(SQLModel):
@@ -728,3 +742,4 @@ class RefreshTokenRequest(SQLModel):
 class TokenPayload(SQLModel):
     sub: str | None = None
     iat: float | None = None
+    type: str | None = None

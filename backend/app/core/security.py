@@ -33,6 +33,7 @@ def create_access_token(subject: str | Any, expires_delta: timedelta) -> str:
         "exp": now + expires_delta,
         "iat": now.timestamp(),
         "sub": str(subject),
+        "type": "access",
     }
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt

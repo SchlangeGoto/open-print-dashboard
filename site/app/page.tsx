@@ -5,6 +5,7 @@ import { Scenes } from "@/components/filament/Scenes";
 import { CopyButton } from "@/components/CopyButton";
 import { NativePhones } from "@/components/NativePhones";
 import { SpoolMark } from "@/components/SpoolMark";
+import { imageSrcSet } from "@/lib/images";
 import { DEMO_URL, DOCS_URL, GITHUB_URL } from "@/lib/site";
 
 const installCommand = `curl -fsSL https://raw.githubusercontent.com/SchlangeGoto/open-print-dashboard/main/install.sh | bash`;
@@ -144,9 +145,13 @@ export default function HomePage() {
         <figure className="fp-hero__detail" aria-hidden="true">
           <img
             src="/screenshots/printer-detail.jpg"
+            srcSet={imageSrcSet("/screenshots/printer-detail.jpg")}
+            sizes="(max-width: 1571px) 21vw, 330px"
             alt=""
             width={1240}
             height={1000}
+            loading="lazy"
+            decoding="async"
           />
         </figure>
 
@@ -156,6 +161,7 @@ export default function HomePage() {
             alt="OpenPrintDash dashboard with filament stock, current prints and live printer cards"
             width={1600}
             height={1000}
+            fetchPriority="high"
           />
         </figure>
       </section>
@@ -188,7 +194,16 @@ export default function HomePage() {
                     <h3>{job.title}</h3>
                   </div>
                   <div className="fp-job__shot">
-                    <img src={job.src} alt={job.alt} width={1600} height={1000} />
+                    <img
+                      src={job.src}
+                      srcSet={imageSrcSet(job.src)}
+                      sizes="(max-width: 667px) 84vw, (max-width: 900px) 560px, (max-width: 1433px) 60vw, 860px"
+                      alt={job.alt}
+                      width={1600}
+                      height={1000}
+                      loading="lazy"
+                      decoding="async"
+                    />
                   </div>
                   <p>{job.line}</p>
                 </li>

@@ -55,6 +55,12 @@ class Settings(BaseSettings):
     PAIRING_TOKEN_EXPIRE_SECONDS: int = Field(default=180, ge=30, le=600)
     FRONTEND_HOST: str = "http://localhost:3000"
 
+    # Open Filament Database (OFD) catalog. The backend downloads the public
+    # bulk dataset and caches it under the data volume, refreshing daily. Set
+    # OFD_API_BASE_URL empty to use only a cached copy (no network refresh).
+    OFD_API_BASE_URL: str = "https://api.openfilamentdatabase.org"
+    OFD_CACHE_DIR: Path | None = None
+
     DATABASE_URL: PostgresDsn
 
     @field_validator("DATABASE_URL", mode="before")

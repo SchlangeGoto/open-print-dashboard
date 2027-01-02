@@ -25,9 +25,9 @@ export function StatCard({
   iconBg = "bg-primary/10",
   trend,
 }: StatCardProps) {
-  const numeric = typeof value === "number" ? value : 0;
-  const counted = useCountUp(numeric);
-  const shown = typeof value === "number" ? counted : value;
+  const isNumeric = typeof value === "number";
+  const counted = useCountUp(isNumeric ? value : 0, 600, isNumeric);
+  const shown = isNumeric ? counted : value;
 
   return (
     <Card>

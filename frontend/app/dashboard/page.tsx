@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Cell } from "recharts";
+import dynamic from "next/dynamic";
 import { Eye, Printer as PrinterIcon, Thermometer } from "lucide-react";
 
 import { api, type Printer } from "@/lib/api";
-import { useReducedMotion } from "@/lib/use-reduced-motion";
 import {
   chartColor,
   formatEstimatedEnd,
@@ -15,12 +14,6 @@ import {
 } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import { Button } from "@/components/ui/button";
 import { CoverImage } from "@/components/ui/CoverImage";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -34,12 +27,15 @@ import PrinterModal from "@/components/modals/PrinterModal";
 import PrinterSettingsModal from "@/components/modals/PrinterSettingsModal";
 import SpoolModal from "@/components/modals/SpoolModal";
 
-const filamentChartConfig = {
-  remaining: { label: "Remaining", color: "var(--chart-1)" },
-} satisfies ChartConfig;
+const StockBarChart = dynamic(
+  () => import("@/components/dashboard/StockBarChart"),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-[300px] w-full rounded-lg" />,
+  },
+);
 
 export default function DashboardPage() {
-  const reducedMotion = useReducedMotion();
   const [activePrints, setActivePrints] = useState<any[]>([]);
   const [filaments, setFilaments] = useState<any[]>([]);
   const [spools, setSpools] = useState<any[]>([]);
@@ -279,58 +275,11 @@ export default function DashboardPage() {
             </p>
           </CardHeader>
           <CardContent>
-            <ChartContainer
-              config={filamentChartConfig}
-              className="h-[300px] w-full"
-            >
-              <BarChart accessibilityLayer data={filamentChartData}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="name"
-                  tickLine={false}
-                  tickMargin={10}
-                  axisLine={false}
-                  tickFormatter={(value) =>
-                    value.length > 12 ? `${value.slice(0, 12)}…` : value
-                  }
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(value) => `${value}g`}
-                />
-                <ChartTooltip
-                  cursor={false}
-                  content={
-                    <ChartTooltipContent
-                      hideLabel
-                      formatter={(value) =>
-                        `${Number(value).toLocaleString()} g`
-                      }
-                    />
-                  }
-                />
-                <Bar
-                  key={filamentChartKey}
-                  dataKey="remaining"
-                  fill="var(--color-remaining)"
-                  radius={8}
-                  isAnimationActive={!reducedMotion}
-                  animationBegin={0}
-                  animationDuration={350}
-                  animationEasing="ease-out"
-                  className="cursor-pointer"
-                  onClick={(entry) => {
-                    const filament = entry?.payload?.filament;
-                    if (filament) setSelectedFilament(filament);
-                  }}
-                >
-                  {filamentChartData.map((entry, i) => (
-                    <Cell key={i} fill={chartColor(entry.color)} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ChartContainer>
+            <StockBarChart
+              data={filamentChartData}
+              chartKey={filamentChartKey}
+              onSelectFilament={setSelectedFilament}
+            />
 
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
               {filamentChartData.map((f, i) => (

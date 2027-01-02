@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import QRCode from "qrcode";
 import {
   Cloud,
   Download,
@@ -162,11 +161,12 @@ export default function SettingsPage() {
     setPairingBusy(true);
     setPairingError(null);
     try {
+      const { toDataURL } = await import("qrcode");
       const created = await api.createPairingToken();
       const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
       const serverUrl = configured || window.location.origin;
       const payload = `opd-pair://v1?url=${encodeURIComponent(serverUrl)}&token=${encodeURIComponent(created.token)}`;
-      const dataUrl = await QRCode.toDataURL(payload, {
+      const dataUrl = await toDataURL(payload, {
         width: 240,
         margin: 1,
       });

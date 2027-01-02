@@ -16,9 +16,6 @@ import {
   eachDayOfInterval,
   eachMonthOfInterval,
   eachYearOfInterval,
-  endOfDay,
-  endOfMonth,
-  endOfYear,
   format,
   startOfDay,
   startOfMonth,
@@ -117,6 +114,19 @@ interface Stats {
   avgCost: number | null;
 }
 
+interface DatedPrint {
+  print: any;
+  date: Date;
+  time: number;
+}
+
+interface ActivityBucket {
+  label: string;
+  count: number;
+  weight: number;
+  cost: number;
+}
+
 function printDate(print: any): Date | null {
   const raw = print.start_time || print.finished_at;
   if (!raw) return null;
@@ -145,14 +155,19 @@ function getPreviousBounds(
   return { start: new Date(end.getTime() - windowMs), end };
 }
 
-function filterPrints(prints: any[], start: Date | null, end: Date) {
-  return prints.filter((print) => {
-    const date = printDate(print);
-    return date !== null && date <= end && (!start || date >= start);
-  });
+function filterDatedPrints(
+  prints: DatedPrint[],
+  start: Date | null,
+  end: Date,
+): DatedPrint[] {
+  const startMs = start ? start.getTime() : null;
+  const endMs = end.getTime();
+  return prints.filter(
+    (entry) => entry.time <= endMs && (startMs === null || entry.time >= startMs),
+  );
 }
 
-function computeStats(prints: any[]): Stats {
+function computeStats(prints: DatedPrint[]): Stats {
   let completed = 0;
   let canceled = 0;
   let running = 0;
@@ -162,7 +177,7 @@ function computeStats(prints: any[]): Stats {
   let timedJobs = 0;
   let costedJobs = 0;
 
-  for (const print of prints) {
+  for (const { print } of prints) {
     if (print.status === 2) completed += 1;
     else if (print.status === 3) canceled += 1;
     else if (print.status === 4) running += 1;
@@ -212,68 +227,104 @@ function trendFor(
   };
 }
 
-function aggregate(prints: any[], start: Date, end: Date) {
-  let count = 0;
-  let weight = 0;
-  let cost = 0;
-  for (const print of prints) {
-    const date = printDate(print);
-    if (!date || date < start || date > end) continue;
-    count += 1;
-    weight += print.weight || 0;
-    cost += print.estimated_cost || 0;
-  }
-  return { count, weight, cost };
+function dayBucketKey(date: Date): number {
+  return date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate();
 }
 
-function buildActivityData(range: Range, prints: any[], now: Date) {
+function monthBucketKey(date: Date): number {
+  return date.getFullYear() * 12 + date.getMonth();
+}
+
+function yearBucketKey(date: Date): number {
+  return date.getFullYear();
+}
+
+function bucketPrints(
+  prints: DatedPrint[],
+  intervalDates: Date[],
+  formatLabel: (date: Date, index: number) => string,
+  keyFor: (date: Date) => number,
+): ActivityBucket[] {
+  const buckets: ActivityBucket[] = [];
+  const byKey = new Map<number, ActivityBucket>();
+
+  for (let index = 0; index < intervalDates.length; index += 1) {
+    const date = intervalDates[index];
+    const bucket: ActivityBucket = {
+      label: formatLabel(date, index),
+      count: 0,
+      weight: 0,
+      cost: 0,
+    };
+    buckets.push(bucket);
+    byKey.set(keyFor(date), bucket);
+  }
+
+  for (const entry of prints) {
+    const bucket = byKey.get(keyFor(entry.date));
+    if (!bucket) continue;
+    bucket.count += 1;
+    bucket.weight += entry.print.weight || 0;
+    bucket.cost += entry.print.estimated_cost || 0;
+  }
+
+  return buckets;
+}
+
+function buildActivityData(
+  range: Range,
+  prints: DatedPrint[],
+  now: Date,
+): ActivityBucket[] {
   if (range === "7d" || range === "30d") {
     const start = getRangeStart(range, now);
     if (!start) return [];
-    return eachDayOfInterval({ start, end: now }).map((date) => ({
-      label: format(date, range === "7d" ? "EEE" : "d"),
-      ...aggregate(prints, date, endOfDay(date)),
-    }));
+    const labelFormat = range === "7d" ? "EEE" : "d";
+    return bucketPrints(
+      prints,
+      eachDayOfInterval({ start, end: now }),
+      (date) => format(date, labelFormat),
+      dayBucketKey,
+    );
   }
 
   if (range === "12m") {
-    // Match the 365-day filter; the first month is partial, which aggregate()
+    // Match the 365-day filter; the first month is partial, which bucketPrints()
     // already limits to the filtered prints.
     const start = startOfMonth(subDays(now, 365));
-    return eachMonthOfInterval({ start, end: now }).map((date, index) => ({
-      label: format(
-        date,
-        index === 0 || date.getMonth() === 0 ? "MMM ''yy" : "MMM",
-      ),
-      ...aggregate(prints, startOfMonth(date), endOfMonth(date)),
-    }));
+    return bucketPrints(
+      prints,
+      eachMonthOfInterval({ start, end: now }),
+      (date, index) =>
+        format(date, index === 0 || date.getMonth() === 0 ? "MMM ''yy" : "MMM"),
+      monthBucketKey,
+    );
   }
 
-  const dates = prints
-    .map(printDate)
-    .filter((date): date is Date => date !== null);
-  if (dates.length === 0) return [];
+  if (prints.length === 0) return [];
 
-  const first = new Date(Math.min(...dates.map((date) => date.getTime())));
+  let firstTime = prints[0].time;
+  for (let i = 1; i < prints.length; i += 1) {
+    if (prints[i].time < firstTime) firstTime = prints[i].time;
+  }
+  const first = new Date(firstTime);
   const monthSpan = differenceInMonths(now, first) + 1;
 
   if (monthSpan <= 24) {
-    return eachMonthOfInterval({
-      start: startOfMonth(first),
-      end: now,
-    }).map((date) => ({
-      label: format(date, "MMM ''yy"),
-      ...aggregate(prints, startOfMonth(date), endOfMonth(date)),
-    }));
+    return bucketPrints(
+      prints,
+      eachMonthOfInterval({ start: startOfMonth(first), end: now }),
+      (date) => format(date, "MMM ''yy"),
+      monthBucketKey,
+    );
   }
 
-  return eachYearOfInterval({
-    start: startOfYear(first),
-    end: now,
-  }).map((date) => ({
-    label: format(date, "yyyy"),
-    ...aggregate(prints, startOfYear(date), endOfYear(date)),
-  }));
+  return bucketPrints(
+    prints,
+    eachYearOfInterval({ start: startOfYear(first), end: now }),
+    (date) => format(date, "yyyy"),
+    yearBucketKey,
+  );
 }
 
 function formatMetricValue(value: number, metric: Metric, axis = false) {
@@ -416,12 +467,23 @@ export default function AnalyticsPage() {
     };
   }, [load]);
 
+  const datedPrints = useMemo(() => {
+    const parsed: DatedPrint[] = [];
+    for (const print of prints) {
+      const date = printDate(print);
+      if (date !== null) {
+        parsed.push({ print, date, time: date.getTime() });
+      }
+    }
+    return parsed;
+  }, [prints]);
+
   const scopedPrints = useMemo(
     () =>
       printerFilter === "all"
-        ? prints
-        : prints.filter((print) => print.device_id === printerFilter),
-    [prints, printerFilter],
+        ? datedPrints
+        : datedPrints.filter((entry) => entry.print.device_id === printerFilter),
+    [datedPrints, printerFilter],
   );
 
   const printerOptions = useMemo(
@@ -442,7 +504,7 @@ export default function AnalyticsPage() {
 
   const rangeStart = useMemo(() => getRangeStart(range, now), [range, now]);
   const rangePrints = useMemo(
-    () => filterPrints(scopedPrints, rangeStart, now),
+    () => filterDatedPrints(scopedPrints, rangeStart, now),
     [scopedPrints, rangeStart, now],
   );
   const previousBounds = useMemo(
@@ -452,7 +514,11 @@ export default function AnalyticsPage() {
   const previousPrints = useMemo(
     () =>
       previousBounds
-        ? filterPrints(scopedPrints, previousBounds.start, previousBounds.end)
+        ? filterDatedPrints(
+            scopedPrints,
+            previousBounds.start,
+            previousBounds.end,
+          )
         : [],
     [scopedPrints, previousBounds],
   );
@@ -470,11 +536,11 @@ export default function AnalyticsPage() {
         Math.ceil((now.getTime() - rangeStart.getTime()) / 86400000),
       );
     }
-    const dates = scopedPrints
-      .map(printDate)
-      .filter((date): date is Date => date !== null);
-    if (dates.length === 0) return 0;
-    const first = Math.min(...dates.map((date) => date.getTime()));
+    if (scopedPrints.length === 0) return 0;
+    let first = scopedPrints[0].time;
+    for (let i = 1; i < scopedPrints.length; i += 1) {
+      if (scopedPrints[i].time < first) first = scopedPrints[i].time;
+    }
     return Math.max(1, Math.ceil((now.getTime() - first) / 86400000));
   }, [now, scopedPrints, rangeStart]);
 
@@ -526,7 +592,7 @@ export default function AnalyticsPage() {
   const materialData = useMemo(() => {
     const usage = new Map<string, { weight: number; cost: number }>();
 
-    for (const print of rangePrints) {
+    for (const { print } of rangePrints) {
       if (!print.weight) continue;
       const filament = filamentForPrint(print);
       const material = filament?.material ?? "Unassigned";
@@ -563,7 +629,7 @@ export default function AnalyticsPage() {
       { id: string; name: string; color: string; weight: number; cost: number }
     >();
 
-    for (const print of rangePrints) {
+    for (const { print } of rangePrints) {
       if (!print.weight) continue;
       const filament = filamentForPrint(print);
       const key = filament ? String(filament.id) : "unassigned";

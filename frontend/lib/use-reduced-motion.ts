@@ -4,14 +4,27 @@ import { useSyncExternalStore } from "react";
 
 const QUERY = "(prefers-reduced-motion: reduce)";
 
+let mediaQueryList: MediaQueryList | null = null;
+
+function getMediaQueryList(): MediaQueryList | null {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return null;
+  }
+  if (!mediaQueryList) {
+    mediaQueryList = window.matchMedia(QUERY);
+  }
+  return mediaQueryList;
+}
+
 function subscribe(onChange: () => void): () => void {
-  const media = window.matchMedia(QUERY);
+  const media = getMediaQueryList();
+  if (!media) return () => {};
   media.addEventListener("change", onChange);
   return () => media.removeEventListener("change", onChange);
 }
 
 function getSnapshot(): boolean {
-  return window.matchMedia(QUERY).matches;
+  return getMediaQueryList()?.matches ?? false;
 }
 
 function getServerSnapshot(): boolean {

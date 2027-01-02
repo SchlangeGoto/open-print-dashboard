@@ -113,6 +113,45 @@ export function chartColor(color?: string | null): string {
   return `#${lighten(r)}${lighten(g)}${lighten(b)}`;
 }
 
+function lookupPrintFilament(
+  print:
+    | { spool_id?: string | null; filament_id?: string | null }
+    | null
+    | undefined,
+  getSpool: (id: string) => any | undefined,
+  getFilament: (id: string) => any | undefined,
+): any | null {
+  if (!print) return null;
+  // Prefer the denormalised field so a deleted spool does not lose the
+  // attribution; fall back to the spool join for legacy rows.
+  if (print.filament_id) {
+    const direct = getFilament(print.filament_id);
+    if (direct) return direct;
+  }
+  if (!print.spool_id) return null;
+  const spool = getSpool(print.spool_id);
+  if (!spool?.filament_id) return null;
+  return getFilament(spool.filament_id) ?? null;
+}
+
+/**
+ * Resolve the filament a print job was printed with using pre-indexed maps.
+ */
+export function resolvePrintFilament(
+  print:
+    | { spool_id?: string | null; filament_id?: string | null }
+    | null
+    | undefined,
+  spoolsById: Map<string, any>,
+  filamentsById: Map<string, any>,
+): any | null {
+  return lookupPrintFilament(
+    print,
+    (id) => spoolsById.get(id),
+    (id) => filamentsById.get(id),
+  );
+}
+
 /**
  * Resolve the filament a print job was printed with through its spool.
  */
@@ -124,15 +163,9 @@ export function getPrintFilament(
   spools: any[],
   filaments: any[],
 ): any | null {
-  if (!print) return null;
-  // Prefer the denormalised field so a deleted spool does not lose the
-  // attribution; fall back to the spool join for legacy rows.
-  if (print.filament_id) {
-    const direct = filaments.find((item) => item.id === print.filament_id);
-    if (direct) return direct;
-  }
-  if (!print.spool_id) return null;
-  const spool = spools.find((item) => item.id === print.spool_id);
-  if (!spool?.filament_id) return null;
-  return filaments.find((item) => item.id === spool.filament_id) ?? null;
+  return lookupPrintFilament(
+    print,
+    (id) => spools.find((item) => item.id === id),
+    (id) => filaments.find((item) => item.id === id),
+  );
 }

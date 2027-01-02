@@ -39,14 +39,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   formatCurrency,
   formatDateTime,
   formatDuration,
   formatWeight,
-  getPrintFilament,
   getStatusLabel,
   getStatusVariant,
+  resolvePrintFilament as resolvePrintFilamentFromMaps,
 } from "@/lib/utils";
 import FilamentModal from "@/components/modals/FilamentModal";
 import PrintJobModal from "@/components/modals/PrintJobModal";
@@ -79,7 +80,10 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: "finished_at", label: "Finish" },
 ];
 
+const PAGE_SIZE = 50;
+
 export default function PrintsPage() {
+  const isMobile = useIsMobile();
   const [prints, setPrints] = useState<any[]>([]);
   const [spools, setSpools] = useState<any[]>([]);
   const [filaments, setFilaments] = useState<any[]>([]);
@@ -93,6 +97,7 @@ export default function PrintsPage() {
   const [selectedFilament, setSelectedFilament] = useState<any>(null);
   const [filamentFilter, setFilamentFilter] = useState<string>("all");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
@@ -135,14 +140,50 @@ export default function PrintsPage() {
     };
   }, [load]);
 
+  const spoolsById = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const spool of spools) {
+      map.set(spool.id, spool);
+    }
+    return map;
+  }, [spools]);
+
+  const filamentsById = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const filament of filaments) {
+      map.set(filament.id, filament);
+    }
+    return map;
+  }, [filaments]);
+
+  const printersBySerial = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const printer of printers) {
+      if (printer.serial != null) {
+        map.set(printer.serial, printer);
+      }
+    }
+    return map;
+  }, [printers]);
+
+  const resolvePrintFilament = useCallback(
+    (
+      print:
+        | { spool_id?: string | null; filament_id?: string | null }
+        | null
+        | undefined,
+    ) => resolvePrintFilamentFromMaps(print, spoolsById, filamentsById),
+    [filamentsById, spoolsById],
+  );
+
   useEffect(() => {
     setSelectedPrint((current: any) =>
       current ? prints.find((p) => p.id === current.id) ?? null : null,
     );
     setSelectedFilament((current: any) =>
-      current ? filaments.find((f) => f.id === current.id) ?? null : null,
+      current ? filamentsById.get(current.id) ?? null : null,
     );
-  }, [prints, filaments]);
+  }, [prints, filamentsById]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -151,6 +192,7 @@ export default function PrintsPage() {
       setSortKey(key);
       setSortDir("desc");
     }
+    setVisibleCount(PAGE_SIZE);
   }
 
   const counts: Record<Filter, number> = useMemo(
@@ -166,13 +208,13 @@ export default function PrintsPage() {
   const usedFilaments = useMemo(() => {
     const map = new Map<string, any>();
     for (const print of prints) {
-      const filament = getPrintFilament(print, spools, filaments);
+      const filament = resolvePrintFilament(print);
       if (filament) map.set(filament.id, filament);
     }
     return Array.from(map.values()).sort((a, b) =>
       String(a.color_name).localeCompare(String(b.color_name)),
     );
-  }, [prints, spools, filaments]);
+  }, [prints, resolvePrintFilament]);
 
   const filamentOptions = useMemo(
     () => [
@@ -193,7 +235,7 @@ export default function PrintsPage() {
     }
     if (filamentFilter !== "all") {
       list = list.filter(
-        (p) => getPrintFilament(p, spools, filaments)?.id === filamentFilter,
+        (p) => resolvePrintFilament(p)?.id === filamentFilter,
       );
     }
     list.sort((a, b) => {
@@ -214,7 +256,13 @@ export default function PrintsPage() {
       return cmp === 0 ? 0 : sortDir === "asc" ? cmp : -cmp;
     });
     return list;
-  }, [prints, filter, filamentFilter, spools, filaments, sortKey, sortDir]);
+  }, [prints, filter, filamentFilter, resolvePrintFilament, sortKey, sortDir]);
+
+  const visiblePrints = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount],
+  );
+  const hasMore = visiblePrints.length < filtered.length;
 
   async function handleDelete(id: string) {
     try {
@@ -256,7 +304,10 @@ export default function PrintsPage() {
         <ToggleGroup
           value={[filter]}
           onValueChange={(value) => {
-            if (value[0]) setFilter(value[0] as Filter);
+            if (value[0]) {
+              setFilter(value[0] as Filter);
+              setVisibleCount(PAGE_SIZE);
+            }
           }}
           variant="outline"
           size="sm"
@@ -275,7 +326,10 @@ export default function PrintsPage() {
 
         <Select
           value={filamentFilter}
-          onValueChange={(value) => setFilamentFilter(value ?? "all")}
+          onValueChange={(value) => {
+            setFilamentFilter(value ?? "all");
+            setVisibleCount(PAGE_SIZE);
+          }}
           items={filamentOptions}
         >
           <SelectTrigger
@@ -325,194 +379,213 @@ export default function PrintsPage() {
         />
       ) : (
         <>
-          <div className="space-y-3 md:hidden" data-testid="prints-mobile-list">
-            {filtered.map((p) => {
-              const filament = getPrintFilament(p, spools, filaments);
-              const printer = printers.find(
-                (item) => item.serial === p.device_id,
-              );
-              return (
-                <Card
-                  key={p.id}
-                  data-testid="print-mobile-card"
-                  className="p-0 transition-colors hover:ring-primary/40"
-                >
-                  <CardContent className="space-y-3 p-4">
-                    <div className="flex items-start gap-3">
-                      <button
-                        type="button"
-                        aria-label={`View ${p.title}`}
-                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                        onClick={() => setSelectedPrint(p)}
-                      >
-                        <CoverImage
-                          cover={p.cover}
-                          alt={p.title}
-                          className="size-10 shrink-0 rounded-lg"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-start gap-2">
-                            <p className="min-w-0 break-words text-sm font-medium">
-                              {p.title}
-                            </p>
-                            <Badge variant={getStatusVariant(p.status)}>
-                              {getStatusLabel(p.status)}
-                            </Badge>
-                          </div>
-                          <p className="mt-1 truncate text-xs text-muted-foreground">
-                            {printer?.name ?? p.device_id ?? "Unknown printer"}
-                          </p>
-                        </div>
-                      </button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Delete ${p.title}`}
-                        className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
-                        onClick={() => setConfirmDelete(p.id)}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      {filament ? (
-                        <>
-                          <span
-                            className="size-2 shrink-0 rounded-full ring-1 ring-foreground/10"
-                            style={{
-                              backgroundColor: filament.color_hex ?? "#9ca3af",
-                            }}
+          {isMobile ? (
+            <div className="space-y-3 md:hidden" data-testid="prints-mobile-list">
+              {visiblePrints.map((p) => {
+                const filament = resolvePrintFilament(p);
+                const printer =
+                  p.device_id != null
+                    ? printersBySerial.get(p.device_id)
+                    : undefined;
+                return (
+                  <Card
+                    key={p.id}
+                    data-testid="print-mobile-card"
+                    className="p-0 transition-colors hover:ring-primary/40"
+                  >
+                    <CardContent className="space-y-3 p-4">
+                      <div className="flex items-start gap-3">
+                        <button
+                          type="button"
+                          aria-label={`View ${p.title}`}
+                          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          onClick={() => setSelectedPrint(p)}
+                        >
+                          <CoverImage
+                            cover={p.cover}
+                            alt={p.title}
+                            className="size-10 shrink-0 rounded-lg"
                           />
-                          <span className="min-w-0 truncate">
-                            {filament.color_name} · {filament.material}
-                          </span>
-                        </>
-                      ) : (
-                        <span>Filament not recorded</span>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-                      <span>{formatWeight(p.weight)}</span>
-                      <span className="text-right">
-                        {formatDuration(p.duration_seconds)}
-                      </span>
-                      <span>{formatDateTime(p.start_time)}</span>
-                      <span className="text-right">
-                        {p.finished_at
-                          ? formatDateTime(p.finished_at)
-                          : p.status === 4
-                            ? "In progress"
-                            : "—"}
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-
-          <Card className="hidden overflow-hidden p-0 md:block">
-            <Table>
-            <TableHeader>
-              <TableRow>
-                {COLUMNS.map((col) => (
-                  <TableHead key={col.key}>
-                    <button
-                      type="button"
-                      className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground"
-                      onClick={() => toggleSort(col.key)}
-                    >
-                      {col.label} <SortIcon col={col.key} />
-                    </button>
-                  </TableHead>
-                ))}
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((p) => (
-                <TableRow
-                  key={p.id}
-                  tabIndex={0}
-                  className="cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
-                  onClick={() => setSelectedPrint(p)}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget) return;
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelectedPrint(p);
-                    }
-                  }}
-                >
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <CoverImage cover={p.cover} alt={p.title} className="size-9 shrink-0 rounded-lg" />
-                      <div className="min-w-0">
-                        <span className="block max-w-[200px] truncate font-medium">{p.title}</span>
-                        {(() => {
-                          const filament = getPrintFilament(p, spools, filaments);
-                          return filament ? (
-                            <button
-                              type="button"
-                              className="mt-0.5 flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setSelectedFilament(filament);
-                              }}
-                            >
-                              <span
-                                className="size-2 shrink-0 rounded-full ring-1 ring-foreground/10"
-                                style={{ backgroundColor: filament.color_hex ?? "#9ca3af" }}
-                              />
-                              <span className="truncate">
-                                {filament.color_name} · {filament.material}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                              Filament not recorded
-                            </span>
-                          );
-                        })()}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-start gap-2">
+                              <p className="min-w-0 break-words text-sm font-medium">
+                                {p.title}
+                              </p>
+                              <Badge variant={getStatusVariant(p.status)}>
+                                {getStatusLabel(p.status)}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 truncate text-xs text-muted-foreground">
+                              {printer?.name ?? p.device_id ?? "Unknown printer"}
+                            </p>
+                          </div>
+                        </button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Delete ${p.title}`}
+                          className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
+                          onClick={() => setConfirmDelete(p.id)}
+                        >
+                          <Trash2 />
+                        </Button>
                       </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={getStatusVariant(p.status)}>{getStatusLabel(p.status)}</Badge>
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatWeight(p.weight)}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatDuration(p.duration_seconds)}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatCurrency(p.estimated_cost)}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatDateTime(p.start_time)}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {p.finished_at ? formatDateTime(p.finished_at) : p.status === 4 ? "In progress" : "—"}
-                  </TableCell>
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Delete ${p.title}`}
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => setConfirmDelete(p.id)}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
+
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        {filament ? (
+                          <>
+                            <span
+                              className="size-2 shrink-0 rounded-full ring-1 ring-foreground/10"
+                              style={{
+                                backgroundColor: filament.color_hex ?? "#9ca3af",
+                              }}
+                            />
+                            <span className="min-w-0 truncate">
+                              {filament.color_name} · {filament.material}
+                            </span>
+                          </>
+                        ) : (
+                          <span>Filament not recorded</span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+                        <span>{formatWeight(p.weight)}</span>
+                        <span className="text-right">
+                          {formatDuration(p.duration_seconds)}
+                        </span>
+                        <span>{formatDateTime(p.start_time)}</span>
+                        <span className="text-right">
+                          {p.finished_at
+                            ? formatDateTime(p.finished_at)
+                            : p.status === 4
+                              ? "In progress"
+                              : "—"}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          ) : (
+            <Card className="hidden overflow-hidden p-0 md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {COLUMNS.map((col) => (
+                      <TableHead key={col.key}>
+                        <button
+                          type="button"
+                          className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground"
+                          onClick={() => toggleSort(col.key)}
+                        >
+                          {col.label} <SortIcon col={col.key} />
+                        </button>
+                      </TableHead>
+                    ))}
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visiblePrints.map((p) => {
+                    const filament = resolvePrintFilament(p);
+                    return (
+                      <TableRow
+                        key={p.id}
+                        tabIndex={0}
+                        className="cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
+                        onClick={() => setSelectedPrint(p)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedPrint(p);
+                          }
+                        }}
+                      >
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <CoverImage cover={p.cover} alt={p.title} className="size-9 shrink-0 rounded-lg" />
+                            <div className="min-w-0">
+                              <span className="block max-w-[200px] truncate font-medium">{p.title}</span>
+                              {filament ? (
+                                <button
+                                  type="button"
+                                  className="mt-0.5 flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setSelectedFilament(filament);
+                                  }}
+                                >
+                                  <span
+                                    className="size-2 shrink-0 rounded-full ring-1 ring-foreground/10"
+                                    style={{ backgroundColor: filament.color_hex ?? "#9ca3af" }}
+                                  />
+                                  <span className="truncate">
+                                    {filament.color_name} · {filament.material}
+                                  </span>
+                                </button>
+                              ) : (
+                                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                                  Filament not recorded
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={getStatusVariant(p.status)}>{getStatusLabel(p.status)}</Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {formatWeight(p.weight)}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {formatDuration(p.duration_seconds)}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {formatCurrency(p.estimated_cost)}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {formatDateTime(p.start_time)}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {p.finished_at ? formatDateTime(p.finished_at) : p.status === 4 ? "In progress" : "—"}
+                        </TableCell>
+                        <TableCell onClick={(e) => e.stopPropagation()}>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete ${p.title}`}
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => setConfirmDelete(p.id)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              Showing {visiblePrints.length} of {filtered.length} prints
+            </span>
+            {hasMore ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+              >
+                Show more ({Math.min(PAGE_SIZE, filtered.length - visiblePrints.length)} more)
+              </Button>
+            ) : null}
+          </div>
         </>
       )}
 
@@ -547,7 +620,7 @@ export default function PrintsPage() {
       {selectedPrint ? (
         <PrintJobModal
           print={selectedPrint}
-          filament={getPrintFilament(selectedPrint, spools, filaments)}
+          filament={resolvePrintFilament(selectedPrint)}
           onFilamentClick={(filament) => {
             setSelectedPrint(null);
             setSelectedFilament(filament);

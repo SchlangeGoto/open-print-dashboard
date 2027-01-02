@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { format } from "date-fns";
+import dynamic from "next/dynamic";
 import { toast } from "@/lib/toast";
 import {
   Archive,
@@ -23,7 +23,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,6 +61,33 @@ import { SpoolIndicator } from "@/components/ui/SpoolIndicator";
 import { formatDate, formatTraySlot, formatWeight } from "@/lib/utils";
 import LoadSpoolModal from "@/components/modals/LoadSpoolModal";
 import SpoolModal from "@/components/modals/SpoolModal";
+
+const DatePicker = dynamic(
+  () => import("@/components/ui/date-picker").then((m) => m.DatePicker),
+  {
+    ssr: false,
+    loading: () => (
+      <Button
+        id="purchased"
+        type="button"
+        variant="outline"
+        disabled
+        className="w-full justify-start font-normal text-muted-foreground"
+      >
+        Loading date…
+      </Button>
+    ),
+  },
+);
+
+function formatDateInput(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 type SpoolFeedbackLabel = "Saved" | "Loaded" | "Unloaded" | "Scanned";
 
@@ -248,9 +274,7 @@ export default function SpoolsPage() {
           ? ""
           : String(s.remaining_g),
       price_per_kg: s.price_per_kg != null ? String(s.price_per_kg) : "",
-      purchased_at: s.purchased_at
-        ? format(new Date(s.purchased_at), "yyyy-MM-dd")
-        : "",
+      purchased_at: s.purchased_at ? formatDateInput(s.purchased_at) : "",
       notes: s.notes ?? "",
     });
     setEditingId(s.id);

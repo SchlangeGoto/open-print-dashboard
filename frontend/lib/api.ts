@@ -383,6 +383,21 @@ export interface BarcodeScanResult {
   existing_spools?: any[];
 }
 
+export interface FilamentCatalogEntry {
+  catalog_id: string;
+  brand: string;
+  material: string;
+  series: string | null;
+  color_name: string;
+  color_hex: string;
+  nozzle_temp_min: number | null;
+  nozzle_temp_max: number | null;
+  bed_temp: number | null;
+  bambu_info_idx: string | null;
+  spool_weight_g: number;
+  notes: string | null;
+}
+
 export interface PrinterInput {
   name: string;
   serial: string;
@@ -585,6 +600,12 @@ const apiImpl = {
   getFilamentSpools: async (id: string) =>
     (await request<ListResponse<any>>(`/filaments/${id}/spools`)).data,
   getFilamentStats: (id: string) => request<any>(`/filaments/stats/${id}`),
+  searchFilamentCatalog: async (query: string) =>
+    (
+      await request<{ data: FilamentCatalogEntry[]; count: number }>(
+        `/filaments/catalog/search?q=${encodeURIComponent(query)}`,
+      )
+    ).data,
 
   // Spools
   getSpools: async (filamentId?: string) =>

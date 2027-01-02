@@ -4,7 +4,9 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -458,38 +460,44 @@ export default function SpoolDetailScreen() {
             if (!priceBusy) setPriceOpen(false);
           }}
         />
-        <View style={styles.sheet}>
-          <Card style={styles.sheetCard}>
-            <AppText variant="heading">Price per kilogram</AppText>
-            <AppText variant="caption" muted>
-              This only changes this spool. Future spools use the filament
-              default.
-            </AppText>
-            <TextField
-              label="Price / kg (€)"
-              value={priceDraft}
-              onChangeText={setPriceDraft}
-              keyboardType="decimal-pad"
-              placeholder="24.99"
-              error={priceError ?? undefined}
-            />
-            <View style={styles.sheetActions}>
-              <AppButton
-                title="Cancel"
-                variant="ghost"
-                size="sm"
-                disabled={priceBusy}
-                onPress={() => setPriceOpen(false)}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.keyboardAvoid}
+          pointerEvents="box-none"
+        >
+          <View style={styles.sheet} pointerEvents="box-none">
+            <Card style={styles.sheetCard}>
+              <AppText variant="heading">Price per kilogram</AppText>
+              <AppText variant="caption" muted>
+                This only changes this spool. Future spools use the filament
+                default.
+              </AppText>
+              <TextField
+                label="Price / kg (€)"
+                value={priceDraft}
+                onChangeText={setPriceDraft}
+                keyboardType="decimal-pad"
+                placeholder="24.99"
+                error={priceError ?? undefined}
               />
-              <AppButton
-                title="Save"
-                size="sm"
-                loading={priceBusy}
-                onPress={() => void savePrice()}
-              />
-            </View>
-          </Card>
-        </View>
+              <View style={styles.sheetActions}>
+                <AppButton
+                  title="Cancel"
+                  variant="ghost"
+                  size="sm"
+                  disabled={priceBusy}
+                  onPress={() => setPriceOpen(false)}
+                />
+                <AppButton
+                  title="Save"
+                  size="sm"
+                  loading={priceBusy}
+                  onPress={() => void savePrice()}
+                />
+              </View>
+            </Card>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );
@@ -604,6 +612,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: "#00000088",
+  },
+  keyboardAvoid: {
+    flex: 1,
   },
   sheet: {
     flex: 1,

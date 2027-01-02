@@ -3,7 +3,9 @@ import { useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -349,7 +351,7 @@ export default function MembersScreen() {
         onRequestClose={() => setSelected(null)}
       >
         <Pressable style={styles.backdrop} onPress={() => setSelected(null)} />
-        <View style={styles.sheet}>
+        <View style={styles.sheet} pointerEvents="box-none">
           <Card style={styles.sheetCard}>
             <AppText variant="heading" numberOfLines={1}>
               {selected?.full_name || selected?.email}
@@ -418,88 +420,96 @@ export default function MembersScreen() {
           style={styles.backdrop}
           onPress={() => setInviteOpen(false)}
         />
-        <View style={styles.sheet}>
-          <Card style={styles.sheetCard}>
-            <AppText variant="heading">Invite a member</AppText>
-            <AppText variant="caption" muted>
-              They keep their account and gain access to this workspace.
-            </AppText>
-            <TextField
-              label="Email"
-              value={inviteEmail}
-              onChangeText={setInviteEmail}
-              placeholder="person@example.com"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-            />
-            <View style={styles.roles}>
-              {INVITE_ROLES.map((role) => {
-                const active = role === inviteRole;
-                return (
-                  <Pressable
-                    key={role}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setInviteRole(role)}
-                    style={[
-                      styles.roleChip,
-                      {
-                        borderColor: active
-                          ? theme.colors.accent
-                          : theme.colors.border,
-                        backgroundColor: active
-                          ? `${theme.colors.accent}18`
-                          : "transparent",
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="caption"
-                      color={
-                        active ? theme.colors.accentText : theme.colors.muted
-                      }
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.keyboardAvoid}
+          pointerEvents="box-none"
+        >
+          <View style={styles.sheet} pointerEvents="box-none">
+            <Card style={styles.sheetCard}>
+              <AppText variant="heading">Invite a member</AppText>
+              <AppText variant="caption" muted>
+                They keep their account and gain access to this workspace.
+              </AppText>
+              <TextField
+                label="Email"
+                value={inviteEmail}
+                onChangeText={setInviteEmail}
+                placeholder="person@example.com"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+              />
+              <View style={styles.roles}>
+                {INVITE_ROLES.map((role) => {
+                  const active = role === inviteRole;
+                  return (
+                    <Pressable
+                      key={role}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setInviteRole(role)}
+                      style={[
+                        styles.roleChip,
+                        {
+                          borderColor: active
+                            ? theme.colors.accent
+                            : theme.colors.border,
+                          backgroundColor: active
+                            ? `${theme.colors.accent}18`
+                            : "transparent",
+                        },
+                      ]}
                     >
-                      {roleLabel(role)}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
-            {createdInvite?.accept_url ? (
-              <View style={styles.inviteLink}>
-                <AppText variant="caption" muted>
-                  Email delivery is off. Share this one-time link:
-                </AppText>
-                <AppText variant="monoSmall" selectable>
-                  {createdInvite.accept_url}
-                </AppText>
+                      <AppText
+                        variant="caption"
+                        color={
+                          active ? theme.colors.accentText : theme.colors.muted
+                        }
+                      >
+                        {roleLabel(role)}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {createdInvite?.accept_url ? (
+                <View style={styles.inviteLink}>
+                  <AppText variant="caption" muted>
+                    Email delivery is off. Share this one-time link:
+                  </AppText>
+                  <AppText variant="monoSmall" selectable>
+                    {createdInvite.accept_url}
+                  </AppText>
+                  <AppButton
+                    title="Share link"
+                    size="sm"
+                    variant="secondary"
+                    onPress={() =>
+                      void Share.share({
+                        message: createdInvite.accept_url!,
+                      }).catch(() => undefined)
+                    }
+                  />
+                </View>
+              ) : null}
+              <View style={styles.sheetActions}>
                 <AppButton
-                  title="Share link"
+                  title="Close"
+                  variant="ghost"
                   size="sm"
-                  variant="secondary"
-                  onPress={() =>
-                    void Share.share({ message: createdInvite.accept_url! })
-                  }
+                  onPress={() => setInviteOpen(false)}
+                />
+                <AppButton
+                  title="Send invite"
+                  size="sm"
+                  loading={inviteBusy}
+                  onPress={() => void createInvite()}
                 />
               </View>
-            ) : null}
-            <View style={styles.sheetActions}>
-              <AppButton
-                title="Close"
-                variant="ghost"
-                size="sm"
-                onPress={() => setInviteOpen(false)}
-              />
-              <AppButton
-                title="Send invite"
-                size="sm"
-                loading={inviteBusy}
-                onPress={() => void createInvite()}
-              />
-            </View>
-          </Card>
-        </View>
+            </Card>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );
@@ -556,6 +566,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: "#00000088",
+  },
+  keyboardAvoid: {
+    flex: 1,
   },
   sheet: {
     flex: 1,

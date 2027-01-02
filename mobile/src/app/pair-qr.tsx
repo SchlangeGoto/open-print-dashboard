@@ -117,12 +117,16 @@ export default function PairQrScreen() {
         setError("Pairing was cancelled. Try scanning again.");
         return;
       }
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void Haptics.notificationAsync(
+        Haptics.NotificationFeedbackType.Success,
+      ).catch(() => undefined);
       router.replace("/");
     } catch (err) {
       if (!isCurrentFocus()) return;
       setError(formatError(err));
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      void Haptics.notificationAsync(
+        Haptics.NotificationFeedbackType.Error,
+      ).catch(() => undefined);
     } finally {
       if (isCurrentFocus()) {
         scanLock.current = false;

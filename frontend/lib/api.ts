@@ -72,15 +72,6 @@ export function clearTokens(): void {
 let refreshPromise: Promise<string | null> | null = null;
 let sessionExpiredNotified = false;
 
-function accessTokenIsFresh(): boolean {
-  if (!getAccessToken()) return false;
-  const expiresAt = Number(
-    localStorage.getItem(ACCESS_TOKEN_EXPIRES_AT_KEY) ?? 0,
-  );
-  // Refresh slightly early so a request cannot expire in flight.
-  return expiresAt > Date.now() + 15_000;
-}
-
 function notifySessionExpired(): void {
   if (sessionExpiredNotified || typeof window === "undefined") return;
   sessionExpiredNotified = true;
@@ -94,16 +85,29 @@ async function withRefreshLock<T>(callback: () => Promise<T>): Promise<T> {
   return callback();
 }
 
-async function refreshAccessToken(force = false): Promise<string | null> {
+async function refreshAccessToken(
+  failedAccessToken: string | null,
+  allowRetryAfterCoalesce = true,
+): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  if (refreshPromise) return refreshPromise;
+  if (refreshPromise) {
+    const token = await refreshPromise;
+    if (allowRetryAfterCoalesce && token && token === failedAccessToken) {
+      return refreshAccessToken(failedAccessToken, false);
+    }
+    return token;
+  }
 
   const epoch = tokenEpoch;
-  refreshPromise = withRefreshLock(async () => {
+  const inFlight = withRefreshLock(async () => {
     if (epoch !== tokenEpoch) return null;
 
-    // Another tab may have refreshed while this one waited for the lock.
-    if (!force && accessTokenIsFresh()) return getAccessToken();
+    // Another request or tab may have rotated the access token while this one
+    // waited for the lock.
+    const currentAccessToken = getAccessToken();
+    if (currentAccessToken && currentAccessToken !== failedAccessToken) {
+      return currentAccessToken;
+    }
 
     const refreshToken = getRefreshToken();
     if (!refreshToken) {
@@ -184,10 +188,13 @@ async function refreshAccessToken(force = false): Promise<string | null> {
 
     return await tokenFrom(res);
   }).finally(() => {
-    refreshPromise = null;
+    if (refreshPromise === inFlight) {
+      refreshPromise = null;
+    }
   });
 
-  return refreshPromise;
+  refreshPromise = inFlight;
+  return inFlight;
 }
 
 async function fetchWithAuth(
@@ -196,9 +203,9 @@ async function fetchWithAuth(
   retry = true,
 ): Promise<Response> {
   const headers = new Headers(options.headers);
-  const token = getAccessToken();
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
+  const sentToken = getAccessToken();
+  if (sentToken) {
+    headers.set("Authorization", `Bearer ${sentToken}`);
   }
 
   const res = await fetch(url, {
@@ -214,7 +221,7 @@ async function fetchWithAuth(
     res.headers.get("www-authenticate")?.toLowerCase().includes("bearer");
 
   if (isAuthChallenge && retry) {
-    const newToken = await refreshAccessToken(true);
+    const newToken = await refreshAccessToken(sentToken);
     if (newToken) {
       const retryHeaders = new Headers(options.headers);
       retryHeaders.set("Authorization", `Bearer ${newToken}`);

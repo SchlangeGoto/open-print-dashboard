@@ -17,7 +17,12 @@ interface CoverImageProps {
 export function CoverImage({ cover, alt, className, fit = "cover" }: CoverImageProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const isLocalCover = Boolean(cover?.startsWith("/"));
+  const isLocalCover = Boolean(
+    cover &&
+      cover.startsWith("/") &&
+      !cover.startsWith("//") &&
+      !cover.startsWith("/\\"),
+  );
 
   useEffect(() => {
     if (!cover || cover.startsWith("/")) {

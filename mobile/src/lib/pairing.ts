@@ -1,4 +1,4 @@
-import { isPrivateHost, normalizeServerUrl } from "./api";
+import { isPrivateHost } from "./api";
 
 export type PairingQrPayload = {
   serverUrl: string;
@@ -80,29 +80,27 @@ export function parsePairingQr(
   if (parsedUrl.search || parsedUrl.hash) {
     return { error: "Server URLs cannot include a query string or fragment" };
   }
-  if (parsedUrl.protocol === "http:") {
-    const host = parsedUrl.hostname
-      .replace(/^\[/, "")
-      .replace(/\]$/, "")
-      .toLowerCase();
-    if (!isPrivateHost(host)) {
-      return {
-        error:
-          "Use HTTPS for a public server. Plain HTTP is only allowed for local network addresses.",
-      };
-    }
-  }
-
-  let serverUrl: string;
-  try {
-    serverUrl = normalizeServerUrl(url);
-  } catch (error) {
+  const host = parsedUrl.hostname
+    .replace(/^\[/, "")
+    .replace(/\]$/, "")
+    .toLowerCase();
+  if (parsedUrl.protocol === "http:" && !isPrivateHost(host)) {
     return {
       error:
-        error instanceof Error
-          ? error.message
-          : "That server URL is not valid.",
+        "Use HTTPS for a public server. Plain HTTP is only allowed for local network addresses.",
     };
   }
+  if (!host) {
+    return {
+      error: "Enter a valid URL, for example https://print.example.com",
+    };
+  }
+
+  // Match normalizeServerUrl()'s output without parsing the URL a second time.
+  const pathname = parsedUrl.pathname
+    .replace(/\/+$/, "")
+    .replace(/\/api\/v1$/i, "")
+    .replace(/\/+$/, "");
+  const serverUrl = `${parsedUrl.protocol}//${parsedUrl.host}${pathname}`;
   return { serverUrl, token };
 }

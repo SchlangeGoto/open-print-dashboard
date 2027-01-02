@@ -30,15 +30,17 @@ export function formatTraySlot(
   return `AMS ${amsId + 1} · Slot ${trayId + 1}`;
 }
 
+const dateFormatter = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
 export function formatDate(value: string | null | undefined): string {
   if (!value) return "Not set";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Not set";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return dateFormatter.format(date);
 }
 
 export function getInitials(name: string | null | undefined, email = ""): string {
@@ -51,16 +53,20 @@ export function getInitials(name: string | null | undefined, email = ""): string
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+const HEX3_RE = /^[0-9a-fA-F]{3}$/;
+const HEX6_RE = /^[0-9a-fA-F]{6}$/;
+
 export function normalizeHex(value: string): string | null {
-  const raw = value.trim().replace(/^#/, "");
-  if (/^[0-9a-fA-F]{3}$/.test(raw)) {
-    return `#${raw
-      .split("")
-      .map((char) => char + char)
-      .join("")
-      .toUpperCase()}`;
+  const trimmed = value.trim();
+  const raw = trimmed.charCodeAt(0) === 35 ? trimmed.slice(1) : trimmed;
+  if (raw.length === 3 && HEX3_RE.test(raw)) {
+    const upper = raw.toUpperCase();
+    const c0 = upper[0];
+    const c1 = upper[1];
+    const c2 = upper[2];
+    return `#${c0}${c0}${c1}${c1}${c2}${c2}`;
   }
-  if (/^[0-9a-fA-F]{6}$/.test(raw)) {
+  if (raw.length === 6 && HEX6_RE.test(raw)) {
     return `#${raw.toUpperCase()}`;
   }
   return null;
@@ -69,10 +75,10 @@ export function normalizeHex(value: string): string | null {
 export function isLightColor(hex: string): boolean {
   const normalized = normalizeHex(hex);
   if (!normalized) return false;
-  const value = normalized.slice(1);
-  const [r, g, b] = [0, 2, 4].map((offset) =>
-    parseInt(value.slice(offset, offset + 2), 16),
-  );
+  const rgb = parseInt(normalized.slice(1), 16);
+  const r = (rgb >> 16) & 0xff;
+  const g = (rgb >> 8) & 0xff;
+  const b = rgb & 0xff;
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
 }
 

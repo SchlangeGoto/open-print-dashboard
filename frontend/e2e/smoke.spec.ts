@@ -280,6 +280,38 @@ test.describe("demo dashboard", () => {
       page.getByRole("heading", { name: "Spools", level: 1 }),
     ).toBeVisible();
   });
+
+  test("paginates prints and resets on filter or sort change", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/prints");
+    await expect(
+      page.getByRole("heading", { name: "Print Jobs", level: 1 }),
+    ).toBeVisible();
+
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(50);
+    await expect(page.getByText("Showing 50 of 124 prints")).toBeVisible();
+    await expect(page.getByTestId("print-mobile-card")).toHaveCount(0);
+
+    await page.getByRole("button", { name: /^Show more/ }).click();
+    await expect(rows).toHaveCount(100);
+    await expect(page.getByText("Showing 100 of 124 prints")).toBeVisible();
+
+    await page.getByRole("button", { name: /^Printing/ }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(page.getByText("Showing 2 of 2 prints")).toBeVisible();
+
+    await page.getByRole("button", { name: /^All\s*\d+$/ }).click();
+    await expect(rows).toHaveCount(50);
+    await expect(page.getByText("Showing 50 of 124 prints")).toBeVisible();
+
+    await page.getByRole("button", { name: /^Show more/ }).click();
+    await expect(rows).toHaveCount(100);
+    await page.getByRole("button", { name: /^Title/ }).click();
+    await expect(rows).toHaveCount(50);
+    await expect(page.getByText("Showing 50 of 124 prints")).toBeVisible();
+  });
 });
 
 test.describe("phone viewport", () => {
@@ -490,6 +522,8 @@ test.describe("phone viewport", () => {
       await page.getByRole("button", { name: "Add Spool" }).click();
       const formDialog = page.getByRole("dialog");
       await expect(formDialog).toBeVisible();
+      await expect(formDialog.locator("#purchased")).toBeEnabled();
+      await expect(formDialog.locator("#purchased")).toContainText("Pick a date");
       await expectWithinViewport(formDialog, viewport, "spool dialog");
       await expectWithinViewport(
         formDialog.locator('[data-slot="dialog-close"]'),

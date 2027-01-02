@@ -18,18 +18,20 @@ export function useAsyncData<T>(loader: () => Promise<T>): AsyncData<T> {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
+  const hasDataRef = useRef(false);
 
   const load = useCallback(
-    async (isRefresh = false) => {
+    async (isRefresh = false, forceLoading = false) => {
       const id = ++requestId.current;
       if (isRefresh) {
         setRefreshing(true);
-      } else {
+      } else if (forceLoading || !hasDataRef.current) {
         setLoading(true);
       }
       try {
         const result = await loader();
         if (id === requestId.current) {
+          hasDataRef.current = result !== null;
           setData(result);
           setError(null);
         }
@@ -49,7 +51,7 @@ export function useAsyncData<T>(loader: () => Promise<T>): AsyncData<T> {
 
   useFocusEffect(
     useCallback(() => {
-      void load(false);
+      void load(false, false);
     }, [load]),
   );
 
@@ -58,7 +60,7 @@ export function useAsyncData<T>(loader: () => Promise<T>): AsyncData<T> {
     loading,
     refreshing,
     error,
-    reload: () => load(false),
-    refresh: () => load(true),
+    reload: () => load(false, true),
+    refresh: () => load(true, false),
   };
 }

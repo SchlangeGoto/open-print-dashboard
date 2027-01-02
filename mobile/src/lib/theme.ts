@@ -99,11 +99,12 @@ const lightColors: ThemeColors = {
   skeleton: "rgba(0,0,0,0.06)",
 };
 
+const DARK_THEME: Theme = Object.freeze({ dark: true, colors: darkColors });
+const LIGHT_THEME: Theme = Object.freeze({ dark: false, colors: lightColors });
+
 export function useTheme(): Theme {
   const scheme = useColorScheme();
-  return scheme === "light"
-    ? { dark: false, colors: lightColors }
-    : { dark: true, colors: darkColors };
+  return scheme === "light" ? LIGHT_THEME : DARK_THEME;
 }
 
 export const spacing = {

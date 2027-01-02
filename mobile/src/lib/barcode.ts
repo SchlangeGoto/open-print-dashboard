@@ -25,6 +25,9 @@ const GTIN_BARCODE_TYPES = new Set([
   "itf14",
 ]);
 
+const ITF14_RE = /^\d{14}$/;
+const UPCA_RE = /^\d{12}$/;
+
 /**
  * ITF-14 carton codes often wrap an EAN-13 with a leading packaging zero.
  *
@@ -39,12 +42,12 @@ export function normalizeBarcode(
   if (type && !GTIN_BARCODE_TYPES.has(type)) {
     return value;
   }
-  if (/^\d{14}$/.test(value) && value.startsWith("0")) {
+  if (value.length === 14 && value.startsWith("0") && ITF14_RE.test(value)) {
     return value.slice(1);
   }
   // UPC-A (12 digits) is the same product as EAN-13 with a leading zero.
   // iOS and Android report the two forms differently, so pad to one key.
-  if (/^\d{12}$/.test(value)) {
+  if (value.length === 12 && UPCA_RE.test(value)) {
     return `0${value}`;
   }
   return value;

@@ -31,6 +31,11 @@ interface AnalyticsData {
   limit: number;
 }
 
+const MS_PER_DAY = 86_400_000;
+const weekdayFormatter = new Intl.DateTimeFormat(undefined, {
+  weekday: "narrow",
+});
+
 function duration(totalSeconds: number): string {
   if (!totalSeconds) return "0m";
   const hours = Math.floor(totalSeconds / 3600);
@@ -91,23 +96,38 @@ export default function AnalyticsScreen() {
   }, [data]);
 
   const days = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const starts: number[] = [];
     const counts: { label: string; value: number }[] = [];
     for (let offset = 6; offset >= 0; offset -= 1) {
-      const day = new Date();
-      day.setHours(0, 0, 0, 0);
-      day.setDate(day.getDate() - offset);
-      const next = new Date(day);
-      next.setDate(next.getDate() + 1);
-      const value = (data?.jobs ?? []).filter((job) => {
-        const raw = job.finished_at ?? job.created_at;
-        if (!raw) return false;
-        const time = new Date(raw).getTime();
-        return time >= day.getTime() && time < next.getTime();
-      }).length;
+      const day = new Date(today);
+      day.setDate(today.getDate() - offset);
+      starts.push(day.getTime());
       counts.push({
-        label: day.toLocaleDateString(undefined, { weekday: "narrow" }),
-        value,
+        label: weekdayFormatter.format(day),
+        value: 0,
       });
+    }
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
+    const windowEnd = tomorrow.getTime();
+    starts.push(windowEnd);
+    const windowStart = starts[0];
+
+    for (const job of data?.jobs ?? []) {
+      const raw = job.finished_at ?? job.created_at;
+      if (!raw) continue;
+      const time = new Date(raw).getTime();
+      if (!(time >= windowStart && time < windowEnd)) continue;
+      let bucket = Math.min(
+        6,
+        Math.max(0, Math.floor((time - windowStart) / MS_PER_DAY)),
+      );
+      while (bucket > 0 && time < starts[bucket]) bucket -= 1;
+      while (bucket < 6 && time >= starts[bucket + 1]) bucket += 1;
+      counts[bucket].value += 1;
     }
     return counts;
   }, [data]);

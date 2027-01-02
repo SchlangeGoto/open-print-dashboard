@@ -1,4 +1,4 @@
-import { DEMO_AVAILABLE, isDemoActive } from "@/lib/demo";
+import { isDemoActive } from "@/lib/demo";
 
 const API_ROOT = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1`;
 
@@ -646,12 +646,24 @@ const apiImpl = {
 export type ApiShape = typeof apiImpl;
 
 /**
- * In development, route every API call through the mock implementation while
- * demo mode is active. The demo module is imported lazily so it is only loaded
- * when it is actually used.
+ * In development (or when built with `NEXT_PUBLIC_DEMO_MODE=true`), route
+ * every API call through the mock implementation while demo mode is active.
+ * The `process.env` guard is intentionally inlined here instead of importing
+ * `DEMO_AVAILABLE` across a module boundary so Next.js/Turbopack statically
+ * eliminates the dynamic `demo-api` (and `demo-data`) import when built with
+ * `NEXT_PUBLIC_DEMO_MODE=false`. (Bare `next build` with the variable unset
+ * still leaves the env lookup at runtime in Turbopack.)
  */
 function createApi(): ApiShape {
-  if (!DEMO_AVAILABLE) return apiImpl;
+  if (
+    !(
+      process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+      (process.env.NODE_ENV === "development" &&
+        process.env.NEXT_PUBLIC_DEMO_MODE !== "false")
+    )
+  ) {
+    return apiImpl;
+  }
 
   return new Proxy(apiImpl, {
     get(target, property, receiver) {

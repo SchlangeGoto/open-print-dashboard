@@ -1,4 +1,3 @@
-import copy
 import json
 import logging
 import threading
@@ -25,6 +24,7 @@ from app.models import (
     Spool,
 )
 from app.services.bambu_catalog import BAMBU_COLOR_NAMES, catalog_series_for
+from app.services.bambu_cloud import BambuCloudClient
 from app.services.notifications import notify_print_finished
 
 logger = logging.getLogger("uvicorn.error")
@@ -41,6 +41,7 @@ RECONCILE_INTERVAL = 300
 DEDUCTION_RETRY_HOURS = 168
 STALE_OPEN_JOB_HOURS = 24
 _UNSET = object()
+_AmsSignature = tuple[tuple[tuple[Any, ...], ...], tuple[Any, ...] | None, Any]
 
 
 def parse_task_datetime(value: Any) -> datetime | None:
@@ -203,7 +204,8 @@ class BambuClient:
         self._status_lock = threading.Lock()
         self._current_status: dict = {}
         self._run_epoch = 0
-        self._ams_signature: str | None = None
+        self._ams_signature: _AmsSignature | None = None
+        self._ams_dirty = False
         self._last_ams_sync = 0.0
         self._ams_failures = 0
         self._ams_retry_after = 0.0
@@ -254,10 +256,11 @@ class BambuClient:
         with self._status_lock:
             self._current_status = {}
             self._run_epoch += 1
-        self._ams_signature = None
-        self._last_ams_sync = 0.0
-        self._ams_failures = 0
-        self._ams_retry_after = 0.0
+            self._ams_signature = None
+            self._ams_dirty = False
+            self._last_ams_sync = 0.0
+            self._ams_failures = 0
+            self._ams_retry_after = 0.0
         self._reconcile_on_ams = False
 
     def connect(self) -> None:
@@ -439,8 +442,8 @@ class BambuClient:
         with self._status_lock:
             status = self._current_status
             return (
-                copy.deepcopy(status.get("ams")),
-                copy.deepcopy(status.get("vt_tray")),
+                status.get("ams"),
+                status.get("vt_tray"),
                 status.get("tray_now"),
             )
 
@@ -468,7 +471,7 @@ class BambuClient:
         *,
         vt_tray: Any = _UNSET,
         tray_now: Any = _UNSET,
-    ) -> str:
+    ) -> _AmsSignature:
         """Signature of tray identity and usage, ignoring sensor values.
 
         The raw AMS blob carries per-unit temperature and humidity, so it
@@ -481,7 +484,7 @@ class BambuClient:
                     vt_tray = self._current_status.get("vt_tray")
                 if tray_now is _UNSET:
                     tray_now = self._current_status.get("tray_now")
-        trays = [
+        trays = tuple(
             (
                 unit.get("id"),
                 tray.get("id"),
@@ -492,7 +495,7 @@ class BambuClient:
             )
             for unit in ams.get("ams", [])
             for tray in unit.get("tray", [])
-        ]
+        )
         vt_sig = (
             (
                 vt_tray.get("tag_uid"),
@@ -503,20 +506,16 @@ class BambuClient:
             if isinstance(vt_tray, dict)
             else None
         )
-        return json.dumps(
-            {
-                "trays": trays,
-                "vt_tray": vt_sig,
-                "tray_now": tray_now,
-            },
-            sort_keys=True,
-        )
+        return (trays, vt_sig, tray_now)
 
     def _handle_print_update(self, print_data: dict) -> None:
         """Merge incoming print data into current status."""
         command = print_data.get("command")
         logger.debug(f"Print update: command={command}")
 
+        ams_changed = (
+            "ams" in print_data or "vt_tray" in print_data or "tray_now" in print_data
+        )
         with self._status_lock:
             old_state = self._current_status.get("gcode_state")
             updated = {**self._current_status, **print_data}
@@ -525,21 +524,29 @@ class BambuClient:
             if old_state != new_state:
                 self._run_epoch += 1
             run_epoch = self._run_epoch
-            ams = copy.deepcopy(updated.get("ams"))
-            vt_tray = copy.deepcopy(updated.get("vt_tray"))
+            ams = updated.get("ams")
+            vt_tray = updated.get("vt_tray")
             tray_now = updated.get("tray_now")
             task_id = self._task_id_from_status(updated)
+            should_check_ams = bool(
+                ams and (ams_changed or self._ams_dirty or self._ams_signature is None)
+            )
 
-        if ams:
+        if should_check_ams:
             signature = self._ams_signature_for(ams, vt_tray=vt_tray, tray_now=tray_now)
+            start_sync = False
             now = time.time()
-            if (
-                signature != self._ams_signature
-                and now >= self._ams_retry_after
-                and now - self._last_ams_sync > 2
-            ):
-                self._ams_signature = signature
-                self._last_ams_sync = now
+            with self._status_lock:
+                if signature == self._ams_signature:
+                    self._ams_dirty = False
+                elif now >= self._ams_retry_after and now - self._last_ams_sync > 2:
+                    self._ams_signature = signature
+                    self._last_ams_sync = now
+                    self._ams_dirty = False
+                    start_sync = True
+                else:
+                    self._ams_dirty = True
+            if start_sync:
                 threading.Thread(
                     target=self._sync_ams_trays,
                     args=(ams, signature, vt_tray, tray_now),
@@ -1069,11 +1076,21 @@ class BambuClient:
                     session.commit()
 
             pending_set = set(pending_ids)
-            for task_id in dict.fromkeys([*open_ids, *pending_ids]):
-                if task_id is None:
-                    continue
+            task_ids = [
+                tid
+                for tid in dict.fromkeys([*open_ids, *pending_ids])
+                if tid is not None
+            ]
+            if not task_ids:
+                return
+            tasks_by_id = self._fetch_reconcile_tasks_batch()
+            for task_id in task_ids:
                 try:
-                    task = self._fetch_cloud_task(str(task_id))
+                    task = (
+                        tasks_by_id.get(str(task_id))
+                        if tasks_by_id is not None
+                        else self._fetch_cloud_task(str(task_id))
+                    )
                     if not task or task.get("status") == 4:
                         if task_id in pending_set:
                             # The job is already closed locally. Deduct from
@@ -1362,7 +1379,7 @@ class BambuClient:
     def _sync_ams_trays(
         self,
         ams: dict,
-        signature: str,
+        signature: _AmsSignature | str,
         vt_tray: Any = _UNSET,
         tray_now: Any = _UNSET,
     ) -> bool:
@@ -1371,21 +1388,22 @@ class BambuClient:
         if vt_tray is _UNSET or tray_now is _UNSET:
             with self._status_lock:
                 if vt_tray is _UNSET:
-                    vt_tray = copy.deepcopy(self._current_status.get("vt_tray"))
+                    vt_tray = self._current_status.get("vt_tray")
                 if tray_now is _UNSET:
                     tray_now = self._current_status.get("tray_now")
         with self._ams_lock:
             ok = self._sync_ams_trays_inner(ams, vt_tray=vt_tray, tray_now=tray_now)
-        if ok:
-            self._ams_failures = 0
-            self._ams_retry_after = 0.0
-        elif self._ams_signature == signature:
-            # Let the next identical report retry, but back off so a permanent
-            # failure does not hit the database every two seconds.
-            self._ams_failures += 1
-            delay = min(300.0, 30.0 * (2 ** (self._ams_failures - 1)))
-            self._ams_retry_after = time.time() + delay
-            self._ams_signature = None
+        with self._status_lock:
+            if ok:
+                self._ams_failures = 0
+                self._ams_retry_after = 0.0
+            elif self._ams_signature == signature:
+                # Let the next identical report retry, but back off so a
+                # permanent failure does not hit the database every two seconds.
+                self._ams_failures += 1
+                delay = min(300.0, 30.0 * (2 ** (self._ams_failures - 1)))
+                self._ams_retry_after = time.time() + delay
+                self._ams_signature = None
         return ok
 
     @staticmethod
@@ -1408,25 +1426,34 @@ class BambuClient:
         printer_id: uuid.UUID,
         ams_id: int,
         tray_id: int,
-    ) -> bool:
+        *,
+        row: PrinterTraySpool | None | object = _UNSET,
+        displaced: Spool | None | object = _UNSET,
+    ) -> PrinterTraySpool | None:
         """Remove the spool seated in one slot and clear its printer state."""
-        row = session.exec(
-            select(PrinterTraySpool).where(
-                PrinterTraySpool.printer_id == printer_id,
-                PrinterTraySpool.ams_id == ams_id,
-                PrinterTraySpool.tray_id == tray_id,
-            )
-        ).first()
-        if not row:
-            return False
-        displaced = session.get(Spool, row.spool_id)
-        session.delete(row)
-        if displaced:
-            if displaced.printer_id == printer_id:
-                displaced.printer_id = None
-            displaced.active = False
-            session.add(displaced)
-        return True
+        target = (
+            session.exec(
+                select(PrinterTraySpool).where(
+                    PrinterTraySpool.printer_id == printer_id,
+                    PrinterTraySpool.ams_id == ams_id,
+                    PrinterTraySpool.tray_id == tray_id,
+                )
+            ).first()
+            if row is _UNSET
+            else row
+        )
+        if not isinstance(target, PrinterTraySpool):
+            return None
+        spool = (
+            session.get(Spool, target.spool_id) if displaced is _UNSET else displaced
+        )
+        session.delete(target)
+        if isinstance(spool, Spool):
+            if spool.printer_id == printer_id:
+                spool.printer_id = None
+            spool.active = False
+            session.add(spool)
+        return target
 
     def _seat_spool_in_tray(
         self,
@@ -1436,37 +1463,48 @@ class BambuClient:
         ams_id: int,
         tray_id: int,
         spool: Spool,
-    ) -> None:
-        """Upsert the tray row for a spool, keeping one row per physical roll."""
+        existing_row: PrinterTraySpool | None | object = _UNSET,
+    ) -> tuple[PrinterTraySpool, bool]:
+        """Upsert the tray row for a spool, keeping one row per physical roll.
+
+        Returns ``(row, moved)`` where ``moved`` is true when an existing row
+        changed coordinates and must be flushed before another insert can reuse
+        its old slot.
+        """
         now = datetime.now(UTC)
-        row = session.exec(
-            select(PrinterTraySpool).where(PrinterTraySpool.spool_id == spool.id)
-        ).first()
-        if row is None:
-            session.add(
-                PrinterTraySpool(
-                    printer_id=printer_id,
-                    ams_id=ams_id,
-                    tray_id=tray_id,
-                    spool_id=spool.id,
-                    loaded_at=now,
-                    updated_at=now,
-                )
+        row = (
+            session.exec(
+                select(PrinterTraySpool).where(PrinterTraySpool.spool_id == spool.id)
+            ).first()
+            if existing_row is _UNSET
+            else existing_row
+        )
+        if not isinstance(row, PrinterTraySpool):
+            created = PrinterTraySpool(
+                printer_id=printer_id,
+                ams_id=ams_id,
+                tray_id=tray_id,
+                spool_id=spool.id,
+                loaded_at=now,
+                updated_at=now,
             )
-            return
+            session.add(created)
+            return created, False
         if (
             row.printer_id == printer_id
             and row.ams_id == ams_id
             and row.tray_id == tray_id
         ):
             row.updated_at = now
-        else:
-            row.printer_id = printer_id
-            row.ams_id = ams_id
-            row.tray_id = tray_id
-            row.loaded_at = now
-            row.updated_at = now
+            session.add(row)
+            return row, False
+        row.printer_id = printer_id
+        row.ams_id = ams_id
+        row.tray_id = tray_id
+        row.loaded_at = now
+        row.updated_at = now
         session.add(row)
+        return row, True
 
     def _sync_ams_trays_inner(
         self,
@@ -1480,7 +1518,7 @@ class BambuClient:
             if vt_tray is _UNSET or tray_now is _UNSET:
                 with self._status_lock:
                     if vt_tray is _UNSET:
-                        vt_tray = copy.deepcopy(self._current_status.get("vt_tray"))
+                        vt_tray = self._current_status.get("vt_tray")
                     if tray_now is _UNSET:
                         tray_now = self._current_status.get("tray_now")
             with Session(engine) as session:
@@ -1520,39 +1558,91 @@ class BambuClient:
                 if external:
                     trays.append((external, resolved_tray_now == 254, -1, 0))
 
+                reported_tags = {
+                    tag
+                    for tray, _, _, _ in trays
+                    if (tag := self._real_tag(tray.get("tag_uid")))
+                }
+                spools_by_tag: dict[str, Spool] = {}
+                spools_by_id: dict[uuid.UUID, Spool] = {}
+                if reported_tags:
+                    for sp in session.exec(
+                        select(Spool).where(col(Spool.tag_uid).in_(reported_tags))
+                    ).all():
+                        if sp.tag_uid is not None:
+                            spools_by_tag[sp.tag_uid] = sp
+                        spools_by_id[sp.id] = sp
+                prefetched_spool_ids = set(spools_by_id)
+
+                tray_stmt = select(PrinterTraySpool)
+                if prefetched_spool_ids:
+                    tray_stmt = tray_stmt.where(
+                        or_(
+                            PrinterTraySpool.printer_id == printer.id,
+                            col(PrinterTraySpool.spool_id).in_(prefetched_spool_ids),
+                        )
+                    )
+                else:
+                    tray_stmt = tray_stmt.where(
+                        PrinterTraySpool.printer_id == printer.id
+                    )
+                tray_rows_by_slot: dict[tuple[int, int], PrinterTraySpool] = {}
+                tray_rows_by_spool: dict[uuid.UUID, PrinterTraySpool] = {}
+                for row in session.exec(tray_stmt).all():
+                    tray_rows_by_spool[row.spool_id] = row
+                    if row.printer_id == printer.id:
+                        tray_rows_by_slot[(row.ams_id, row.tray_id)] = row
+
                 for tray, is_active, ams_id, tray_id in trays:
+                    slot_key = (ams_id, tray_id)
                     tag = self._real_tag(tray.get("tag_uid"))
                     if not tag:
                         if self._tray_is_explicitly_empty(tray, tag):
-                            if self._clear_tray_slot(
-                                session, printer.id, ams_id, tray_id
-                            ):
-                                session.flush()
+                            existing_row = tray_rows_by_slot.get(slot_key)
+                            if existing_row is not None:
+                                displaced: Spool | None | object = spools_by_id.get(
+                                    existing_row.spool_id, _UNSET
+                                )
+                                if self._clear_tray_slot(
+                                    session,
+                                    printer.id,
+                                    ams_id,
+                                    tray_id,
+                                    row=existing_row,
+                                    displaced=displaced,
+                                ):
+                                    tray_rows_by_slot.pop(slot_key, None)
+                                    tray_rows_by_spool.pop(existing_row.spool_id, None)
+                                    session.flush()
                         elif tray.get("tray_type") or tray.get("tray_info_idx"):
                             # An untagged roll now occupies this slot; evict
                             # any stale tagged occupant so it cannot be
                             # charged for prints using the new roll.
-                            stale_row = session.exec(
-                                select(PrinterTraySpool).where(
-                                    PrinterTraySpool.printer_id == printer.id,
-                                    PrinterTraySpool.ams_id == ams_id,
-                                    PrinterTraySpool.tray_id == tray_id,
-                                )
-                            ).first()
-                            if stale_row:
-                                occupant = session.get(Spool, stale_row.spool_id)
+                            stale_row = tray_rows_by_slot.get(slot_key)
+                            if stale_row is not None:
+                                occupant = spools_by_id.get(stale_row.spool_id)
+                                if occupant is None:
+                                    occupant = session.get(Spool, stale_row.spool_id)
+                                    if occupant is not None:
+                                        spools_by_id[occupant.id] = occupant
                                 if occupant and self._real_tag(occupant.tag_uid):
                                     if self._clear_tray_slot(
-                                        session, printer.id, ams_id, tray_id
+                                        session,
+                                        printer.id,
+                                        ams_id,
+                                        tray_id,
+                                        row=stale_row,
+                                        displaced=occupant,
                                     ):
+                                        tray_rows_by_slot.pop(slot_key, None)
+                                        tray_rows_by_spool.pop(stale_row.spool_id, None)
                                         session.flush()
                         continue
                     total = self._tray_weight(tray)
                     remain_pct = self._tray_remain_percent(tray)
                     remaining = self._tray_remaining(tray, total)
-                    spool = session.exec(
-                        select(Spool).where(Spool.tag_uid == tag)
-                    ).first()
+                    spool = spools_by_tag.get(tag)
+                    newly_created = False
                     if not spool:
                         filament = self._ams_filament(session, tray)
                         # The barcode is SKU-level, so identical spools cannot
@@ -1576,6 +1666,7 @@ class BambuClient:
                                 spool.remaining_unknown = False
                             session.add(spool)
                         else:
+                            newly_created = True
                             spool = Spool(
                                 filament_id=filament.id,
                                 total_weight_g=total,
@@ -1592,6 +1683,8 @@ class BambuClient:
                             )
                             session.add(spool)
                         session.flush()
+                        spools_by_tag[tag] = spool
+                        spools_by_id[spool.id] = spool
                     else:
                         if remaining is not None:
                             scaled = self._tray_remaining(tray, spool.total_weight_g)
@@ -1603,24 +1696,56 @@ class BambuClient:
 
                     # A different tagged spool replaced whatever was seated in
                     # this exact slot; evict only that slot's occupant.
-                    existing_slot = session.exec(
-                        select(PrinterTraySpool).where(
-                            PrinterTraySpool.printer_id == printer.id,
-                            PrinterTraySpool.ams_id == ams_id,
-                            PrinterTraySpool.tray_id == tray_id,
-                            col(PrinterTraySpool.spool_id) != spool.id,
+                    existing_slot = tray_rows_by_slot.get(slot_key)
+                    if existing_slot is not None and existing_slot.spool_id != spool.id:
+                        displaced_occ: Spool | None | object = spools_by_id.get(
+                            existing_slot.spool_id, _UNSET
                         )
-                    ).first()
-                    if existing_slot is not None:
-                        self._clear_tray_slot(session, printer.id, ams_id, tray_id)
-                        session.flush()
-                    self._seat_spool_in_tray(
+                        if self._clear_tray_slot(
+                            session,
+                            printer.id,
+                            ams_id,
+                            tray_id,
+                            row=existing_slot,
+                            displaced=displaced_occ,
+                        ):
+                            tray_rows_by_slot.pop(slot_key, None)
+                            tray_rows_by_spool.pop(existing_slot.spool_id, None)
+                            session.flush()
+                    existing_spool_row: PrinterTraySpool | None | object = (
+                        tray_rows_by_spool.get(spool.id)
+                    )
+                    if (
+                        not newly_created
+                        and existing_spool_row is None
+                        and spool.id not in prefetched_spool_ids
+                    ):
+                        # Newly adopted spool was not in the initial prefetch set;
+                        # check DB in case it was previously seated elsewhere.
+                        existing_spool_row = _UNSET
+                    old_slot_key = (
+                        (existing_spool_row.ams_id, existing_spool_row.tray_id)
+                        if isinstance(existing_spool_row, PrinterTraySpool)
+                        and existing_spool_row.printer_id == printer.id
+                        else None
+                    )
+                    seated_row, moved = self._seat_spool_in_tray(
                         session,
                         printer_id=printer.id,
                         ams_id=ams_id,
                         tray_id=tray_id,
                         spool=spool,
+                        existing_row=existing_spool_row,
                     )
+                    if moved:
+                        if (
+                            old_slot_key is not None
+                            and tray_rows_by_slot.get(old_slot_key) is seated_row
+                        ):
+                            tray_rows_by_slot.pop(old_slot_key, None)
+                        session.flush()
+                    tray_rows_by_slot[slot_key] = seated_row
+                    tray_rows_by_spool[spool.id] = seated_row
                     if spool.printer_id != printer.id:
                         if spool.active:
                             spool.active = False
@@ -1631,13 +1756,9 @@ class BambuClient:
                         active_spool = spool
 
                 if active_spool:
-                    tray_assigned_ids = set(
-                        session.exec(
-                            select(PrinterTraySpool.spool_id).where(
-                                PrinterTraySpool.printer_id == printer.id
-                            )
-                        ).all()
-                    )
+                    tray_assigned_ids = {
+                        row.spool_id for row in tray_rows_by_slot.values()
+                    }
                     for other in session.exec(
                         select(Spool).where(
                             Spool.printer_id == printer.id,
@@ -1668,6 +1789,33 @@ class BambuClient:
         except Exception as exc:
             logger.error("AMS sync failed: %s", exc)
             return False
+
+    def _fetch_reconcile_tasks_batch(self) -> dict[str, dict] | None:
+        """Fetch recent cloud tasks once for a reconcile pass.
+
+        Returns a ``task_id -> task`` mapping when using the standard cloud
+        lookup path, or ``None`` if a caller/test overrode per-task hooks
+        (either on an instance or on the class). A cloud error fails fast for
+        the pass instead of repeating N sequential HTTP timeouts during an
+        outage.
+        """
+        from app.services.printer_service import printer_service
+
+        cloud = printer_service.cloud_client
+        if (
+            getattr(self._fetch_cloud_task, "__func__", None)
+            is not _DEFAULT_FETCH_CLOUD_TASK
+            or getattr(cloud.get_task, "__func__", None) is not _DEFAULT_CLOUD_GET_TASK
+        ):
+            return None
+        tasks_by_id: dict[str, dict] = {}
+        for item in cloud.get_print_tasks(limit=100) or []:
+            if not isinstance(item, dict):
+                continue
+            item_id = item.get("id")
+            if item_id is not None:
+                tasks_by_id.setdefault(str(item_id), item)
+        return tasks_by_id
 
     def _fetch_cloud_task(self, task_id: str | None) -> dict | None:
         """Fetch the task that the printer reported, not just the newest one."""
@@ -2675,6 +2823,11 @@ class BambuClient:
         used_spool_ids: set[uuid.UUID],
         filament_id: str | None,
         filament_type: str | None,
+        *,
+        ams_trays_by_slot: dict[tuple[int, int], dict] | None = None,
+        spools_by_tag: dict[str, Spool] | None = None,
+        assignments_by_slot: dict[tuple[int, int], PrinterTraySpool] | None = None,
+        spools_by_id: dict[uuid.UUID, Spool] | None = None,
     ) -> Spool | None:
         """Resolve an AMS mapping entry to the spool loaded in that tray."""
         ams_id = slot.get("amsId")
@@ -2685,58 +2838,85 @@ class BambuClient:
             slot_id = slot.get("slot")
 
         untagged_tray = False
-        with self._status_lock:
-            ams_block = copy.deepcopy(self._current_status.get("ams")) or {}
-        # The real MQTT payload nests the units under ``ams.ams``; the flat
-        # list form is kept for older callers and tests.
-        units = ams_block.get("ams", []) if isinstance(ams_block, dict) else ams_block
         if ams_id is not None and slot_id is not None:
-            for unit in units or []:
-                try:
-                    unit_id = int(unit.get("id"))
-                    ams_id_wanted = int(ams_id)
-                    slot_id_wanted = int(slot_id)
-                except (TypeError, ValueError):
-                    continue
-                if unit_id != ams_id_wanted:
-                    continue
-                for tray in unit.get("tray", []) or []:
-                    try:
-                        tray_id = int(tray.get("id"))
-                    except (TypeError, ValueError):
-                        continue
-                    if tray_id != slot_id_wanted:
-                        continue
-                    tag = self._real_tag(tray.get("tag_uid"))
+            try:
+                slot_coords: tuple[int, int] | None = (int(ams_id), int(slot_id))
+            except (TypeError, ValueError):
+                slot_coords = None
+            if slot_coords is not None:
+                matched_tray: dict | None = None
+                if ams_trays_by_slot is not None:
+                    matched_tray = ams_trays_by_slot.get(slot_coords)
+                else:
+                    with self._status_lock:
+                        ams_block = self._current_status.get("ams") or {}
+                    # The real MQTT payload nests the units under ``ams.ams``;
+                    # the flat list form is kept for older callers and tests.
+                    units = (
+                        ams_block.get("ams", [])
+                        if isinstance(ams_block, dict)
+                        else ams_block
+                    )
+                    ams_id_wanted, slot_id_wanted = slot_coords
+                    for unit in units or []:
+                        try:
+                            unit_id = int(unit.get("id"))
+                        except (TypeError, ValueError):
+                            continue
+                        if unit_id != ams_id_wanted:
+                            continue
+                        for tray in unit.get("tray", []) or []:
+                            try:
+                                tray_id = int(tray.get("id"))
+                            except (TypeError, ValueError):
+                                continue
+                            if tray_id == slot_id_wanted:
+                                matched_tray = tray
+                                break
+                        if matched_tray is not None:
+                            break
+                if matched_tray is not None:
+                    tag = self._real_tag(matched_tray.get("tag_uid"))
                     if tag:
-                        spool = session.exec(
-                            select(Spool).where(Spool.tag_uid == tag)
-                        ).first()
+                        spool = (
+                            spools_by_tag.get(tag)
+                            if spools_by_tag is not None
+                            else session.exec(
+                                select(Spool).where(Spool.tag_uid == tag)
+                            ).first()
+                        )
                         if spool and spool.id not in used_spool_ids:
                             return spool
                         # A tagged tray names one physical roll. If it is
                         # missing or already claimed, do not charge another.
                         return None
                     untagged_tray = True
-                    break
 
         if printer_id is not None and ams_id is not None and slot_id is not None:
             try:
-                tray_ams_id = int(ams_id)
-                tray_slot_id = int(slot_id)
+                tray_ams_id: int | None = int(ams_id)
+                tray_slot_id: int | None = int(slot_id)
             except (TypeError, ValueError):
                 tray_ams_id = None
                 tray_slot_id = None
             if tray_ams_id is not None and tray_slot_id is not None:
-                assignment = session.exec(
-                    select(PrinterTraySpool).where(
-                        PrinterTraySpool.printer_id == printer_id,
-                        PrinterTraySpool.ams_id == tray_ams_id,
-                        PrinterTraySpool.tray_id == tray_slot_id,
-                    )
-                ).first()
+                assignment = (
+                    assignments_by_slot.get((tray_ams_id, tray_slot_id))
+                    if assignments_by_slot is not None
+                    else session.exec(
+                        select(PrinterTraySpool).where(
+                            PrinterTraySpool.printer_id == printer_id,
+                            PrinterTraySpool.ams_id == tray_ams_id,
+                            PrinterTraySpool.tray_id == tray_slot_id,
+                        )
+                    ).first()
+                )
                 if assignment is not None:
-                    spool = session.get(Spool, assignment.spool_id)
+                    spool = (
+                        spools_by_id.get(assignment.spool_id)
+                        if spools_by_id is not None
+                        else session.get(Spool, assignment.spool_id)
+                    )
                     if (
                         spool is not None
                         and spool.id not in used_spool_ids
@@ -2843,18 +3023,75 @@ class BambuClient:
         self, session: Session, task: dict
     ) -> dict[tuple[int, int], Spool]:
         """Resolve the mapped slots against the AMS state at finish time."""
-        printer = session.exec(
-            select(Printer).where(Printer.serial == self.serial)
-        ).first()
-        printer_id = printer.id if printer else None
-        used_spool_ids: set[uuid.UUID] = set()
-        resolved: dict[tuple[int, int], Spool] = {}
-        for index, slot in enumerate(task.get("amsDetailMapping", []) or []):
+        mapping = task.get("amsDetailMapping", []) or []
+        weighted_slots: list[tuple[tuple[int, int], dict, float]] = []
+        for index, slot in enumerate(mapping):
             used_g = self._positive_slot_weight(slot)
             if used_g <= 0:
                 continue
             key = self._mapping_slot_key(slot)
             resolved_key = key if key is not None else (-1 - index, 0)
+            weighted_slots.append((resolved_key, slot, used_g))
+        if not weighted_slots:
+            return {}
+
+        printer = session.exec(
+            select(Printer).where(Printer.serial == self.serial)
+        ).first()
+        printer_id = printer.id if printer else None
+
+        with self._status_lock:
+            ams_block = self._current_status.get("ams") or {}
+        units = ams_block.get("ams", []) if isinstance(ams_block, dict) else ams_block
+        ams_trays_by_slot: dict[tuple[int, int], dict] = {}
+        for unit in units or []:
+            try:
+                unit_id = int(unit.get("id"))
+            except (TypeError, ValueError):
+                continue
+            for tray in unit.get("tray", []) or []:
+                try:
+                    tray_id = int(tray.get("id"))
+                except (TypeError, ValueError):
+                    continue
+                ams_trays_by_slot.setdefault((unit_id, tray_id), tray)
+
+        tags = {
+            tag
+            for tray in ams_trays_by_slot.values()
+            if (tag := self._real_tag(tray.get("tag_uid")))
+        }
+        spools_by_tag: dict[str, Spool] = {}
+        if tags:
+            for sp in session.exec(
+                select(Spool).where(col(Spool.tag_uid).in_(tags))
+            ).all():
+                if sp.tag_uid is not None:
+                    spools_by_tag[sp.tag_uid] = sp
+
+        assignments_by_slot: dict[tuple[int, int], PrinterTraySpool] = {}
+        spools_by_id: dict[uuid.UUID, Spool] = {}
+        if printer_id is not None:
+            assignments_by_slot = {
+                (row.ams_id, row.tray_id): row
+                for row in session.exec(
+                    select(PrinterTraySpool).where(
+                        PrinterTraySpool.printer_id == printer_id
+                    )
+                ).all()
+            }
+            assigned_spool_ids = {row.spool_id for row in assignments_by_slot.values()}
+            if assigned_spool_ids:
+                spools_by_id = {
+                    sp.id: sp
+                    for sp in session.exec(
+                        select(Spool).where(col(Spool.id).in_(assigned_spool_ids))
+                    ).all()
+                }
+
+        used_spool_ids: set[uuid.UUID] = set()
+        resolved: dict[tuple[int, int], Spool] = {}
+        for resolved_key, slot, used_g in weighted_slots:
             if resolved_key in resolved:
                 continue
             spool = self._spool_for_ams_slot(
@@ -2864,6 +3101,10 @@ class BambuClient:
                 used_spool_ids,
                 slot.get("filamentId"),
                 slot.get("filamentType"),
+                ams_trays_by_slot=ams_trays_by_slot,
+                spools_by_tag=spools_by_tag,
+                assignments_by_slot=assignments_by_slot,
+                spools_by_id=spools_by_id,
             )
             if not spool:
                 logger.warning(
@@ -2924,16 +3165,28 @@ class BambuClient:
             return {}
         if not isinstance(raw, dict):
             return {}
-        resolved: dict[tuple[int, int], Spool] = {}
+        parsed_slots: list[tuple[tuple[int, int], uuid.UUID]] = []
         for key, value in raw.items():
             try:
                 ams_id, slot_id = (int(part) for part in str(key).split(":"))
                 spool_id = uuid.UUID(str(value))
             except (TypeError, ValueError):
                 continue
-            spool = session.get(Spool, spool_id)
-            if spool:
-                resolved[(ams_id, slot_id)] = spool
+            parsed_slots.append(((ams_id, slot_id), spool_id))
+        if not parsed_slots:
+            return {}
+        spool_ids = {spool_id for _, spool_id in parsed_slots}
+        spools_by_id = {
+            spool.id: spool
+            for spool in session.exec(
+                select(Spool).where(col(Spool.id).in_(spool_ids))
+            ).all()
+        }
+        resolved: dict[tuple[int, int], Spool] = {}
+        for slot_key, spool_id in parsed_slots:
+            spool = spools_by_id.get(spool_id)
+            if spool is not None:
+                resolved[slot_key] = spool
         return resolved
 
     def _subtract_spool_weight(
@@ -3070,25 +3323,31 @@ class BambuClient:
         With a cloud connection the MQTT client stays connected to Bambu's
         broker even while the printer is offline, so a printer that has not
         sent a report for three minutes is reported as offline.
+
+        Returns a shallow copy over the immutable status snapshot: callers
+        may mutate top-level keys freely, while nested dicts (e.g. ``ams``
+        and ``vt_tray``) are read-only snapshots replaced wholesale on new
+        MQTT reports.
         """
-        connected = self._connected
-        if (
-            connected
-            and self._last_seen is not None
-            and time.monotonic() - self._last_seen > 180
-        ):
-            connected = False
-        reauth_required = self._reauth_required
         with self._status_lock:
-            status_copy = copy.deepcopy(self._current_status)
-        if not status_copy:
+            snap = self._current_status
+            connected = self._connected
+            last_seen = self._last_seen
+            reauth_required = self._reauth_required
+        if connected and last_seen is not None and time.monotonic() - last_seen > 180:
+            connected = False
+        if not snap:
             return {
                 "connected": connected,
                 "status": "no_data",
                 "reauth_required": reauth_required,
             }
         return {
-            **status_copy,
+            **snap,
             "connected": connected,
             "reauth_required": reauth_required,
         }
+
+
+_DEFAULT_FETCH_CLOUD_TASK = BambuClient._fetch_cloud_task
+_DEFAULT_CLOUD_GET_TASK = BambuCloudClient.get_task

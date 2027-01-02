@@ -445,8 +445,10 @@ class BambuClient:
             )
 
     def _is_run_still_active(self, task_id: str | None, run_epoch: int | None) -> bool:
+        if run_epoch is None:
+            return True
         with self._status_lock:
-            if run_epoch is not None and self._run_epoch != run_epoch:
+            if self._run_epoch != run_epoch:
                 return False
             state = self._current_status.get("gcode_state")
             current_task = self._task_id_from_status(self._current_status)
@@ -522,6 +524,7 @@ class BambuClient:
             new_state = updated.get("gcode_state")
             if old_state != new_state:
                 self._run_epoch += 1
+            run_epoch = self._run_epoch
             ams = copy.deepcopy(updated.get("ams"))
             vt_tray = copy.deepcopy(updated.get("vt_tray"))
             tray_now = updated.get("tray_now")
@@ -551,6 +554,7 @@ class BambuClient:
             old_state in (None, "IDLE", "FINISH", "FAILED", "PREPARE", "PAUSE")
             and new_state == "RUNNING"
         ):
+            self._clear_finish_request(task_id, run_epoch)
             logger.info("Print started")
             self._on_print_started(task_id)
 
@@ -1684,7 +1688,6 @@ class BambuClient:
                     task_id,
                 )
                 return
-            self._clear_finish_request(task_id, run_epoch)
 
             task = self._fetch_cloud_task(task_id)
             retries = 0

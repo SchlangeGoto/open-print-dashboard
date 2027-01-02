@@ -87,21 +87,21 @@ def test_cover_url_allows_clean_https_and_passes_normalized_url(
 
 
 # ---------------------------------------------------------------------------
-# 2. _save_print_job_init epoch guard & off-MQTT _clear_finish_request
+# 2. _save_print_job_init epoch guard & RUNNING edge _clear_finish_request
 # ---------------------------------------------------------------------------
 
 
-def test_handle_print_update_does_not_call_clear_finish_request_on_mqtt_thread(
+def test_handle_print_update_clears_finish_request_with_run_epoch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = BambuClient()
-    cleared: list[str | None] = []
+    cleared: list[tuple[str | None, int | None]] = []
     started: list[str | None] = []
 
     monkeypatch.setattr(
         client,
         "_clear_finish_request",
-        lambda task_id, _epoch=None: cleared.append(task_id),
+        lambda task_id, epoch=None: cleared.append((task_id, epoch)),
     )
     monkeypatch.setattr(
         client, "_on_print_started", lambda task_id=None: started.append(task_id)
@@ -110,7 +110,47 @@ def test_handle_print_update_does_not_call_clear_finish_request_on_mqtt_thread(
     client._handle_print_update({"gcode_state": "RUNNING", "task_id": "99"})
 
     assert started == ["99"]
-    assert cleared == []
+    assert cleared == [("99", client._run_epoch)]
+
+
+def test_save_print_job_init_allows_direct_call_without_run_epoch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = BambuClient()
+    client.serial = "SERIAL-1"
+    # Bare client with empty _current_status (no gcode_state="RUNNING")
+    executed: list[object] = []
+    committed = False
+
+    class FakeSession:
+        def __enter__(self) -> "FakeSession":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def exec(self, _stmt: object) -> SimpleNamespace:
+            return SimpleNamespace(first=lambda: None)
+
+        def execute(self, stmt: object) -> None:
+            executed.append(stmt)
+
+        def commit(self) -> None:
+            nonlocal committed
+            committed = True
+
+    monkeypatch.setattr(
+        client,
+        "_fetch_cloud_task",
+        lambda _tid: {"id": "77", "status": 4, "title": "Direct", "weight": 10.0},
+    )
+    monkeypatch.setattr(client, "_active_spool", lambda _s: None)
+    monkeypatch.setattr("app.services.bambu_client.Session", lambda _e: FakeSession())
+
+    client._save_print_job_init("77")
+
+    assert committed is True
+    assert len(executed) == 2
 
 
 def test_save_print_job_init_skips_reopen_when_printer_finished_during_poll(
@@ -121,16 +161,10 @@ def test_save_print_job_init_skips_reopen_when_printer_finished_during_poll(
     # Prevent background thread spawn during _handle_print_update.
     monkeypatch.setattr(client, "_on_print_started", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(client, "_on_print_finished", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(client, "_clear_finish_request", lambda *_args, **_kwargs: None)
 
     client._handle_print_update({"gcode_state": "RUNNING", "task_id": "55"})
     run_epoch = client._run_epoch
-
-    clear_calls: list[tuple[str | None, int | None]] = []
-    monkeypatch.setattr(
-        client,
-        "_clear_finish_request",
-        lambda task_id, epoch=None: clear_calls.append((task_id, epoch)),
-    )
 
     def fetch_and_transition(_task_id: str | None) -> dict:
         # Printer finishes while cloud poll is in flight.
@@ -149,7 +183,6 @@ def test_save_print_job_init_skips_reopen_when_printer_finished_during_poll(
 
     client._save_print_job_init("55", run_epoch)
 
-    assert clear_calls == [("55", run_epoch)]
     assert db_opened is False
 
 
@@ -160,6 +193,7 @@ def test_save_print_job_init_skips_stale_epoch_even_if_running_again(
     client.serial = "SERIAL-1"
     monkeypatch.setattr(client, "_on_print_started", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(client, "_on_print_finished", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(client, "_clear_finish_request", lambda *_args, **_kwargs: None)
 
     client._handle_print_update({"gcode_state": "RUNNING", "task_id": "55"})
     old_epoch = client._run_epoch
@@ -181,10 +215,10 @@ def test_clear_finish_request_aborts_if_epoch_advances_after_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = BambuClient()
-    client.serial = "SERIAL-1"
     monkeypatch.setattr(client, "_on_print_started", lambda *_a, **_k: None)
     monkeypatch.setattr(client, "_on_print_finished", lambda *_a, **_k: None)
     client._handle_print_update({"gcode_state": "RUNNING", "task_id": "88"})
+    client.serial = "SERIAL-1"
     run_epoch = client._run_epoch
 
     job = PrintJob(id=uuid.uuid4(), title="Done", status=2, bambu_task_id="88")

@@ -50,8 +50,17 @@ class PrinterService:
         """Serialize login, verification and sign-out for this account."""
         return self._auth_lock
 
-    def login(self, code: str | None = None) -> None:
-        self.cloud_client.login(code)
+    def login(
+        self,
+        code: str | None = None,
+        *,
+        email: str | None = None,
+        password: str | None = None,
+    ) -> None:
+        if email is None and password is None:
+            self.cloud_client.login(code)
+        else:
+            self.cloud_client.login(code, email=email, password=password)
         self.save_token()
         self.save_credentials()
         # A fresh token is needed by the cloud MQTT clients, so reconnect
@@ -115,14 +124,20 @@ class PrinterService:
         try:
             client = BambuClient()
 
-            token = self.cloud_client.token or get_cloud_token()
-            if not token:
-                logger.info(
-                    "Printer %s needs a Bambu Cloud account, but none is connected",
-                    serial,
-                )
-                return
-            self.cloud_client.token = token
+            with self.auth_lock():
+                session_gen = self.cloud_client._session_generation
+                token = self.cloud_client.token or get_cloud_token()
+                if not token or self.cloud_client._session_generation != session_gen:
+                    if not token:
+                        logger.info(
+                            "Printer %s needs a Bambu Cloud account, but none is connected",
+                            serial,
+                        )
+                    return
+                with self._lock:
+                    if self._connect_epochs.get(serial, 0) != epoch:
+                        return
+                self.cloud_client.token = token
             try:
                 user_id = self.cloud_client.get_user_id()
             except Exception as exc:  # noqa: BLE001
@@ -131,7 +146,14 @@ class PrinterService:
                     serial,
                     exc,
                 )
-                self._schedule_reconnect(serial)
+                should_retry = self.cloud_client._session_generation == session_gen
+                if should_retry:
+                    with self._lock:
+                        should_retry = self._connect_epochs.get(serial, 0) == epoch
+                if should_retry:
+                    self._schedule_reconnect(serial)
+                return
+            if self.cloud_client._session_generation != session_gen:
                 return
             client.configure(
                 settings.BAMBU_CLOUD_MQTT_HOST,
@@ -146,13 +168,19 @@ class PrinterService:
                 return
 
             with self._lock:
-                if self._connect_epochs.get(serial, 0) != epoch:
+                if (
+                    self._connect_epochs.get(serial, 0) != epoch
+                    or self.cloud_client._session_generation != session_gen
+                ):
                     return
             client.connect()
 
             canceled = False
             with self._lock:
-                if self._connect_epochs.get(serial, 0) != epoch:
+                if (
+                    self._connect_epochs.get(serial, 0) != epoch
+                    or self.cloud_client._session_generation != session_gen
+                ):
                     canceled = True
                 elif serial not in self.clients:
                     self.clients[serial] = client
@@ -228,6 +256,9 @@ class PrinterService:
         with self._lock:
             self._connect_epochs[serial] = self._connect_epochs.get(serial, 0) + 1
             client = self.clients.pop(serial, None)
+            timer = self._reconnect_timers.pop(serial, None)
+        if timer:
+            timer.cancel()
         if client:
             client.disconnect()
 

@@ -12,12 +12,34 @@ export function formatWeight(grams: number | null | undefined): string {
   return `${Math.round(grams)} g`;
 }
 
+const defaultDateFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+const dateTimeFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const timeFormatter = new Intl.DateTimeFormat("en-US", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 export function formatDate(
   date: string | null | undefined,
   options?: Intl.DateTimeFormatOptions,
 ): string {
   if (!date) return "—";
-  return new Date(date).toLocaleDateString("en-US", {
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return "Invalid Date";
+  if (!options) return defaultDateFormatter.format(parsed);
+  return parsed.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -27,13 +49,9 @@ export function formatDate(
 
 export function formatDateTime(date: string | null | undefined): string {
   if (!date) return "—";
-  return new Date(date).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return "Invalid Date";
+  return dateTimeFormatter.format(parsed);
 }
 
 export function formatCurrency(amount: number | null | undefined): string {
@@ -62,10 +80,9 @@ export function getStatusLabel(status: number | null | undefined): string {
 
 export function formatEstimatedEnd(minutes: number | null | undefined): string {
   if (!minutes) return "—";
-  return new Date(Date.now() + minutes * 60 * 1000).toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const target = new Date(Date.now() + minutes * 60 * 1000);
+  if (Number.isNaN(target.getTime())) return "Invalid Date";
+  return timeFormatter.format(target);
 }
 
 export function isPrintingStatus(status: any): boolean {

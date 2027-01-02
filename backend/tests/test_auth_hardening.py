@@ -202,7 +202,7 @@ def test_auth_for_update_queries_use_populate_existing(
 ) -> None:
     user = _make_user()
     monkeypatch.setattr(crud, "authenticate", lambda **_kw: user)
-    login_session = _FakeSession(exec_results=[user, []])
+    login_session = _FakeSession(exec_results=[user])
     login.login_access_token(
         session=login_session,  # type: ignore[arg-type]
         form_data=OAuth2PasswordRequestForm(
@@ -210,6 +210,7 @@ def test_auth_for_update_queries_use_populate_existing(
         ),
     )
     assert _for_update_options(login_session.statements) == [True]
+    assert any(getattr(stmt, "is_delete", False) for stmt in login_session.statements)
 
     stored = RefreshToken(
         id=uuid.uuid4(),
@@ -217,19 +218,20 @@ def test_auth_for_update_queries_use_populate_existing(
         token_hash=security.hash_refresh_token("raw-refresh"),
         expires_at=datetime.now(UTC) + timedelta(days=1),
     )
-    refresh_session = _FakeSession(exec_results=[stored, user, stored, []])
+    refresh_session = _FakeSession(exec_results=[stored, user, stored])
     login.refresh_access_token(
         session=refresh_session,  # type: ignore[arg-type]
         body=RefreshTokenRequest(refresh_token="raw-refresh"),
     )
     assert _for_update_options(refresh_session.statements) == [True, True]
+    assert any(getattr(stmt, "is_delete", False) for stmt in refresh_session.statements)
 
 
 def test_reset_password_locks_user_before_checking_jti_and_clears_it() -> None:
     user = _make_user(reset_jti="valid-jti")
     token = generate_password_reset_token(email=user.email, jti="valid-jti")
     session = _FakeSession(
-        exec_results=[user, user, [], []],
+        exec_results=[user, []],
         objects={(User, user.id): user},
     )
     result = login.reset_password(
@@ -237,7 +239,8 @@ def test_reset_password_locks_user_before_checking_jti_and_clears_it() -> None:
         body=NewPassword(token=token, new_password="new-password-123"),
     )
     assert result.message == "Password updated successfully"
-    assert _for_update_options(session.statements) == [True, True]
+    assert _for_update_options(session.statements) == [True]
+    assert any(getattr(stmt, "is_update", False) for stmt in session.statements)
     assert user.password_reset_jti is None
 
     stale_user = _make_user(reset_jti="other-jti")
@@ -253,17 +256,16 @@ def test_reset_password_locks_user_before_checking_jti_and_clears_it() -> None:
 
 def test_revoke_and_update_password_me_lock_user_and_clear_reset_jti() -> None:
     user = _make_user(reset_jti="stale-jti")
-    revoke_session = _FakeSession(
-        exec_results=[[], []], objects={(User, user.id): user}
-    )
+    revoke_session = _FakeSession(exec_results=[[]], objects={(User, user.id): user})
     crud.revoke_user_refresh_tokens(session=revoke_session, user_id=user.id)  # type: ignore[arg-type]
     assert user.password_reset_jti is None
     assert user.sessions_revoked_at is not None
     assert revoke_session.flushed == 1
+    assert any(getattr(stmt, "is_update", False) for stmt in revoke_session.statements)
 
     user2 = _make_user(password="current-pass-1", reset_jti="pending-jti")
     pw_session = _FakeSession(
-        exec_results=[user2, [], []], objects={(User, user2.id): user2}
+        exec_results=[user2, []], objects={(User, user2.id): user2}
     )
     users.update_password_me(
         session=pw_session,  # type: ignore[arg-type]
@@ -273,6 +275,7 @@ def test_revoke_and_update_password_me_lock_user_and_clear_reset_jti() -> None:
         current_user=user2,
     )
     assert _for_update_options(pw_session.statements) == [True]
+    assert any(getattr(stmt, "is_update", False) for stmt in pw_session.statements)
     assert user2.password_reset_jti is None
     assert pw_session.committed == 1
 

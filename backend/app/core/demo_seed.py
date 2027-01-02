@@ -6,7 +6,6 @@ created, so restarts never duplicate the demo account, printers, filaments,
 spools, print jobs or usage rows.
 """
 
-import copy
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -506,17 +505,16 @@ DEMO_PRINTER_STATUSES: dict[str, dict[str, Any]] = {
 
 
 def demo_printer_status(serial: str) -> dict[str, Any]:
+    """Return a shallow copy of synthetic printer state (do not mutate nested dicts)."""
     status = DEMO_PRINTER_STATUSES.get(serial)
     if status is None:
         return {"connected": False, "status": "no_data"}
-    return copy.deepcopy(status)
+    return dict(status)
 
 
 def demo_printer_statuses() -> dict[str, dict[str, Any]]:
-    return {
-        serial: copy.deepcopy(status)
-        for serial, status in DEMO_PRINTER_STATUSES.items()
-    }
+    """Return shallow copies of all synthetic printer states (do not mutate nested dicts)."""
+    return {serial: dict(status) for serial, status in DEMO_PRINTER_STATUSES.items()}
 
 
 def demo_cloud_devices() -> list[dict[str, Any]]:

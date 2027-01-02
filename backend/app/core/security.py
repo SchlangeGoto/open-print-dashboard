@@ -3,6 +3,7 @@ import hashlib
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import Any
 
 import jwt
@@ -71,6 +72,7 @@ def get_password_hash(password: str) -> str:
     return password_hash.hash(password)
 
 
+@lru_cache(maxsize=4)
 def _fernet_from(secret: str) -> Fernet:
     digest = hashlib.sha256(secret.encode()).digest()
     return Fernet(base64.urlsafe_b64encode(digest))

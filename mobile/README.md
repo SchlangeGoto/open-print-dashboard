@@ -12,7 +12,7 @@ refresh-token auth.
 - Filament inventory with search, remaining weight, and loaded-printer state
 - Spool details and one-tap loading into a printer
 - Native barcode scanning with `expo-camera`
-  - Known Bambu EAN/UPC barcode → creates a filament/spool automatically
+  - Known barcode from the Open Filament Database → creates a filament/spool automatically
   - Scanning the same barcode again → shows the existing spool instead of
     silently creating a duplicate; **Add another spool** is explicit
   - Unknown barcode → one-time filament form, then remembered

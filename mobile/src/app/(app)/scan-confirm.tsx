@@ -43,12 +43,18 @@ export default function ScanConfirmScreen() {
   const suggestion = useMemo(() => parseSuggestion(suggested), [suggested]);
 
   const detectedSeries = suggestion?.series ?? null;
-  const [brand, setBrand] = useState(suggestion ? "Bambu Lab" : "");
-  const [material, setMaterial] = useState(
-    detectedSeries ? detectedSeries.split(" ")[0] : "",
+  const [brand, setBrand] = useState(
+    suggestion?.brand ?? (suggestion ? "Bambu Lab" : ""),
   );
-  const [colorName, setColorName] = useState("");
-  const [colorHex, setColorHex] = useState(DEFAULT_COLOR_HEX);
+  const [material, setMaterial] = useState(
+    suggestion?.material ??
+      (detectedSeries ? detectedSeries.split(" ")[0] : ""),
+  );
+  const [series, setSeries] = useState(suggestion?.series ?? "");
+  const [colorName, setColorName] = useState(suggestion?.color_name ?? "");
+  const [colorHex, setColorHex] = useState(
+    suggestion?.color_hex ?? DEFAULT_COLOR_HEX,
+  );
   const [weight, setWeight] = useState(
     String(suggestion?.spool_weight_g ?? 1000),
   );
@@ -110,10 +116,16 @@ export default function ScanConfirmScreen() {
         {
           brand: brand.trim(),
           material: material.trim(),
+          series: series.trim() || null,
           color_name: colorName.trim(),
           color_hex: normalizedHex,
           spool_weight_g: weightValue,
           default_price_per_kg: priceValue,
+          nozzle_temp_min: suggestion?.nozzle_temp_min ?? null,
+          nozzle_temp_max: suggestion?.nozzle_temp_max ?? null,
+          bed_temp: suggestion?.bed_temp ?? null,
+          bambu_info_idx: suggestion?.bambu_info_idx ?? null,
+          notes: suggestion?.notes ?? null,
         },
         weightValue,
         priceValue,
@@ -165,7 +177,7 @@ export default function ScanConfirmScreen() {
             right={<Badge label="Unknown" variant="warning" />}
           />
 
-          {detectedSeries ? (
+          {suggestion ? (
             <View
               style={[
                 styles.detected,
@@ -181,7 +193,9 @@ export default function ScanConfirmScreen() {
                 color={theme.colors.info}
               />
               <AppText variant="caption" color={theme.colors.info}>
-                Detected Bambu series: {detectedSeries}
+                Matched in Open Filament Database
+                {suggestion.brand ? `: ${suggestion.brand}` : ""}
+                {detectedSeries ? ` · ${detectedSeries}` : ""}
               </AppText>
             </View>
           ) : null}
@@ -201,6 +215,13 @@ export default function ScanConfirmScreen() {
               onChangeText={setMaterial}
               placeholder="PLA"
               autoCapitalize="characters"
+            />
+            <TextField
+              label="Series"
+              value={series}
+              onChangeText={setSeries}
+              placeholder="PLA Matte (optional)"
+              autoCapitalize="words"
             />
             <TextField
               label="Colour name"

@@ -56,11 +56,11 @@ const emptyFilament = {
   material: "PLA",
   color_name: "",
   color_hex: "#3b82f6",
-  nozzle_temp_min: 190,
-  nozzle_temp_max: 220,
-  bed_temp: 60,
+  nozzle_temp_min: "190",
+  nozzle_temp_max: "220",
+  bed_temp: "60",
   bambu_info_idx: "",
-  default_price_per_kg: null as number | null,
+  default_price_per_kg: "",
   notes: "",
 };
 
@@ -191,11 +191,14 @@ export default function FilamentsPage() {
       material: f.material,
       color_name: f.color_name,
       color_hex: f.color_hex,
-      nozzle_temp_min: f.nozzle_temp_min ?? 190,
-      nozzle_temp_max: f.nozzle_temp_max ?? 220,
-      bed_temp: f.bed_temp ?? 60,
+      nozzle_temp_min:
+        f.nozzle_temp_min != null ? String(f.nozzle_temp_min) : "",
+      nozzle_temp_max:
+        f.nozzle_temp_max != null ? String(f.nozzle_temp_max) : "",
+      bed_temp: f.bed_temp != null ? String(f.bed_temp) : "",
       bambu_info_idx: f.bambu_info_idx ?? "",
-      default_price_per_kg: f.default_price_per_kg ?? null,
+      default_price_per_kg:
+        f.default_price_per_kg != null ? String(f.default_price_per_kg) : "",
       notes: f.notes ?? "",
     });
     setEditingId(f.id);
@@ -205,15 +208,32 @@ export default function FilamentsPage() {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    const nozzleMinTrimmed = form.nozzle_temp_min.trim();
+    const nozzleMaxTrimmed = form.nozzle_temp_max.trim();
+    const bedTempTrimmed = form.bed_temp.trim();
+    const defaultPriceTrimmed = form.default_price_per_kg.trim();
+    const payload = {
+      brand: form.brand,
+      material: form.material,
+      color_name: form.color_name,
+      color_hex: form.color_hex,
+      nozzle_temp_min: nozzleMinTrimmed !== "" ? Number(nozzleMinTrimmed) : null,
+      nozzle_temp_max: nozzleMaxTrimmed !== "" ? Number(nozzleMaxTrimmed) : null,
+      bed_temp: bedTempTrimmed !== "" ? Number(bedTempTrimmed) : null,
+      bambu_info_idx: form.bambu_info_idx,
+      default_price_per_kg:
+        defaultPriceTrimmed !== "" ? Number(defaultPriceTrimmed) : null,
+      notes: form.notes,
+    };
     setSaving(true);
     setFormError(null);
     try {
       let savedId: string | null = editingId;
       if (editingId) {
-        await api.updateFilament(editingId, form);
+        await api.updateFilament(editingId, payload);
         toast.success("Filament updated");
       } else {
-        const created = await api.createFilament(form);
+        const created = await api.createFilament(payload);
         savedId = created?.id ?? null;
         toast.success("Filament created");
       }
@@ -392,7 +412,7 @@ export default function FilamentsPage() {
                         <Thermometer className="size-2.5" /> Nozzle
                       </div>
                       <p className="mt-0.5 font-medium">
-                        {f.nozzle_temp_min && f.nozzle_temp_max
+                        {f.nozzle_temp_min != null && f.nozzle_temp_max != null
                           ? `${f.nozzle_temp_min}–${f.nozzle_temp_max}°C`
                           : "—"}
                       </p>
@@ -402,7 +422,7 @@ export default function FilamentsPage() {
                         <Thermometer className="size-2.5" /> Bed
                       </div>
                       <p className="mt-0.5 font-medium">
-                        {f.bed_temp ? `${f.bed_temp}°C` : "—"}
+                        {f.bed_temp != null ? `${f.bed_temp}°C` : "—"}
                       </p>
                     </div>
                   </div>
@@ -490,8 +510,10 @@ export default function FilamentsPage() {
                 <Input
                   id="nozzle-min"
                   type="number"
-                  value={form.nozzle_temp_min ?? ""}
-                  onChange={(e) => setForm({ ...form, nozzle_temp_min: Number(e.target.value) })}
+                  value={form.nozzle_temp_min}
+                  onChange={(e) =>
+                    setForm({ ...form, nozzle_temp_min: e.target.value })
+                  }
                 />
               </Field>
               <Field>
@@ -499,8 +521,10 @@ export default function FilamentsPage() {
                 <Input
                   id="nozzle-max"
                   type="number"
-                  value={form.nozzle_temp_max ?? ""}
-                  onChange={(e) => setForm({ ...form, nozzle_temp_max: Number(e.target.value) })}
+                  value={form.nozzle_temp_max}
+                  onChange={(e) =>
+                    setForm({ ...form, nozzle_temp_max: e.target.value })
+                  }
                 />
               </Field>
               <Field>
@@ -508,8 +532,10 @@ export default function FilamentsPage() {
                 <Input
                   id="bed"
                   type="number"
-                  value={form.bed_temp ?? ""}
-                  onChange={(e) => setForm({ ...form, bed_temp: Number(e.target.value) })}
+                  value={form.bed_temp}
+                  onChange={(e) =>
+                    setForm({ ...form, bed_temp: e.target.value })
+                  }
                 />
               </Field>
             </div>
@@ -534,13 +560,9 @@ export default function FilamentsPage() {
                   min="0"
                   step="0.01"
                   placeholder="24.99"
-                  value={form.default_price_per_kg ?? ""}
+                  value={form.default_price_per_kg}
                   onChange={(e) =>
-                    setForm({
-                      ...form,
-                      default_price_per_kg:
-                        e.target.value === "" ? null : Number(e.target.value),
-                    })
+                    setForm({ ...form, default_price_per_kg: e.target.value })
                   }
                 />
                 <p className="mt-1 text-[11px] text-muted-foreground">

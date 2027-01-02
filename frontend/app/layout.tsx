@@ -22,7 +22,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Open Print Dashboard",
+  title: "OpenPrintDash",
   description: "Bambu Lab 3D Printer Dashboard",
   icons: {
     icon: { url: "/icons/icon.svg", type: "image/svg+xml" },

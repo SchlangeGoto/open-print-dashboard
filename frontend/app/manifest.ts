@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Open Print Dashboard",
-    short_name: "Open Print",
+    name: "OpenPrintDash",
+    short_name: "OpenPrintDash",
     description: "Bambu Lab printer, spool, and filament dashboard.",
     start_url: "/dashboard",
     scope: "/",

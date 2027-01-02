@@ -23,7 +23,6 @@ interface Props {
   spool: any;
   filament?: any;
   onClose: () => void;
-  onActivate?: () => Promise<void>;
   onUnload?: () => Promise<void>;
   onRequestLoad?: (spool: any) => void;
   onEdit?: (spool: any) => void;
@@ -33,7 +32,6 @@ export default function SpoolModal({
   spool,
   filament,
   onClose,
-  onActivate,
   onUnload,
   onRequestLoad,
   onEdit,
@@ -46,16 +44,6 @@ export default function SpoolModal({
   const [unloading, setUnloading] = useState(false);
   const [unloadError, setUnloadError] = useState<string | null>(null);
   const [unloadErrorKey, setUnloadErrorKey] = useState(0);
-
-  async function handleActivate() {
-    if (!onActivate) return;
-    try {
-      await onActivate();
-      toast.success("Spool activated");
-    } catch {
-      toast.error("Failed to activate spool");
-    }
-  }
 
   async function handleUnload() {
     if (!onUnload) return;
@@ -197,12 +185,10 @@ export default function SpoolModal({
         ) : null}
 
         <DialogFooter className="gap-2 sm:justify-between">
-          {!spool?.active && (onRequestLoad || onActivate) ? (
+          {!spool?.active && onRequestLoad ? (
             <Button
               className="flex-1"
-              onClick={() =>
-                onRequestLoad ? onRequestLoad(spool) : handleActivate()
-              }
+              onClick={() => onRequestLoad(spool)}
             >
               <Zap /> {spool?.printer_id ? "Move Spool" : "Load Spool"}
             </Button>

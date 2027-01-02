@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = 3210;
+const rawPort = process.env.PLAYWRIGHT_PORT || "3210";
+const port = Number(rawPort);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error(`Invalid PLAYWRIGHT_PORT: "${rawPort}"`);
+}
 const baseURL = `http://localhost:${port}`;
 
 export default defineConfig({
@@ -28,8 +32,8 @@ export default defineConfig({
   ],
   webServer: {
     command: process.env.CI
-      ? "npm run start -- -p 3210"
-      : "npm run dev -- -p 3210",
+      ? `npm run start -- -p ${port}`
+      : `npm run dev -- -p ${port}`,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

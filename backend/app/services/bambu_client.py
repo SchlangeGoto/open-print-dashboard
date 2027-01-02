@@ -1,3 +1,4 @@
+import copy
 import json
 import logging
 import threading
@@ -39,6 +40,7 @@ RECONCILE_INTERVAL = 300
 # keeps the retry safe.
 DEDUCTION_RETRY_HOURS = 168
 STALE_OPEN_JOB_HOURS = 24
+_UNSET = object()
 
 
 def parse_task_datetime(value: Any) -> datetime | None:
@@ -198,7 +200,9 @@ class BambuClient:
         self._reauth_started = False
         self._reauth_required = False
         self._last_seen: float | None = None
+        self._status_lock = threading.Lock()
         self._current_status: dict = {}
+        self._run_epoch = 0
         self._ams_signature: str | None = None
         self._last_ams_sync = 0.0
         self._ams_failures = 0
@@ -247,7 +251,9 @@ class BambuClient:
         self._reauth_started = False
         self._reauth_required = False
         self._last_seen = None
-        self._current_status = {}
+        with self._status_lock:
+            self._current_status = {}
+            self._run_epoch += 1
         self._ams_signature = None
         self._last_ams_sync = 0.0
         self._ams_failures = 0
@@ -370,6 +376,7 @@ class BambuClient:
         code = getattr(reason_code, "value", reason_code)
         if code in (4, 5):
             self._auth_error = True
+            self._start_reauth()
             try:
                 # Stop the reconnect loop so the MqttThread can back off.
                 client.disconnect()
@@ -412,18 +419,66 @@ class BambuClient:
             else:
                 # unknown top-level key — log and merge anyway
                 logger.debug(f"Unknown message keys: {list(data.keys())}")
-                self._current_status.update(data)
+                with self._status_lock:
+                    self._current_status = {**self._current_status, **data}
 
         except Exception as e:
             logger.error(f"Error processing message: {e}")
 
-    def _ams_signature_for(self, ams: dict) -> str:
+    @staticmethod
+    def _task_id_from_status(status: dict) -> str | None:
+        task_id = status.get("task_id")
+        # "0" is what the printer reports for an SD-card print without a cloud
+        # task; treat it as unknown so the caller falls back to the account
+        # task list.
+        if task_id in (None, "", 0, "0"):
+            return None
+        return str(task_id)
+
+    def _ams_snapshot(self) -> tuple[dict | None, Any, Any]:
+        with self._status_lock:
+            status = self._current_status
+            return (
+                copy.deepcopy(status.get("ams")),
+                copy.deepcopy(status.get("vt_tray")),
+                status.get("tray_now"),
+            )
+
+    def _is_run_still_active(self, task_id: str | None, run_epoch: int | None) -> bool:
+        with self._status_lock:
+            if run_epoch is not None and self._run_epoch != run_epoch:
+                return False
+            state = self._current_status.get("gcode_state")
+            current_task = self._task_id_from_status(self._current_status)
+        if state != "RUNNING":
+            return False
+        if (
+            task_id is not None
+            and current_task is not None
+            and str(task_id) != current_task
+        ):
+            return False
+        return True
+
+    def _ams_signature_for(
+        self,
+        ams: dict,
+        *,
+        vt_tray: Any = _UNSET,
+        tray_now: Any = _UNSET,
+    ) -> str:
         """Signature of tray identity and usage, ignoring sensor values.
 
         The raw AMS blob carries per-unit temperature and humidity, so it
         changes on nearly every report. Identity, preset and remaining weight
         are what a sync actually depends on.
         """
+        if vt_tray is _UNSET or tray_now is _UNSET:
+            with self._status_lock:
+                if vt_tray is _UNSET:
+                    vt_tray = self._current_status.get("vt_tray")
+                if tray_now is _UNSET:
+                    tray_now = self._current_status.get("tray_now")
         trays = [
             (
                 unit.get("id"),
@@ -436,7 +491,6 @@ class BambuClient:
             for unit in ams.get("ams", [])
             for tray in unit.get("tray", [])
         ]
-        vt_tray = self._current_status.get("vt_tray")
         vt_sig = (
             (
                 vt_tray.get("tag_uid"),
@@ -451,7 +505,7 @@ class BambuClient:
             {
                 "trays": trays,
                 "vt_tray": vt_sig,
-                "tray_now": self._current_status.get("tray_now"),
+                "tray_now": tray_now,
             },
             sort_keys=True,
         )
@@ -461,13 +515,20 @@ class BambuClient:
         command = print_data.get("command")
         logger.debug(f"Print update: command={command}")
 
-        old_state = self._current_status.get("gcode_state")
-        self._current_status.update(print_data)
-        new_state = self._current_status.get("gcode_state")
+        with self._status_lock:
+            old_state = self._current_status.get("gcode_state")
+            updated = {**self._current_status, **print_data}
+            self._current_status = updated
+            new_state = updated.get("gcode_state")
+            if old_state != new_state:
+                self._run_epoch += 1
+            ams = copy.deepcopy(updated.get("ams"))
+            vt_tray = copy.deepcopy(updated.get("vt_tray"))
+            tray_now = updated.get("tray_now")
+            task_id = self._task_id_from_status(updated)
 
-        ams = self._current_status.get("ams")
         if ams:
-            signature = self._ams_signature_for(ams)
+            signature = self._ams_signature_for(ams, vt_tray=vt_tray, tray_now=tray_now)
             now = time.time()
             if (
                 signature != self._ams_signature
@@ -478,7 +539,7 @@ class BambuClient:
                 self._last_ams_sync = now
                 threading.Thread(
                     target=self._sync_ams_trays,
-                    args=(ams, signature),
+                    args=(ams, signature, vt_tray, tray_now),
                     daemon=True,
                 ).start()
 
@@ -490,8 +551,6 @@ class BambuClient:
             old_state in (None, "IDLE", "FINISH", "FAILED", "PREPARE", "PAUSE")
             and new_state == "RUNNING"
         ):
-            task_id = self._current_task_id()
-            self._clear_finish_request(task_id)
             logger.info("Print started")
             self._on_print_started(task_id)
 
@@ -503,7 +562,7 @@ class BambuClient:
             "FAILED",
         ):
             logger.info(f"Print finished with state: {new_state}")
-            self._on_print_finished(new_state, self._current_task_id())
+            self._on_print_finished(new_state, task_id)
 
     def current_task_id(self) -> str | None:
         """Return the task id the printer is executing right now."""
@@ -511,13 +570,8 @@ class BambuClient:
 
     def _current_task_id(self) -> str | None:
         """Return the cloud task id reported by the printer, if any."""
-        task_id = self._current_status.get("task_id")
-        # "0" is what the printer reports for an SD-card print without a cloud
-        # task; treat it as unknown so the caller falls back to the account
-        # task list.
-        if task_id in (None, "", 0, "0"):
-            return None
-        return str(task_id)
+        with self._status_lock:
+            return self._task_id_from_status(self._current_status)
 
     def _on_print_finished(self, state: str, task_id: str | None = None) -> None:
         """Called when a print completes or fails."""
@@ -549,9 +603,13 @@ class BambuClient:
         with self._started_lock:
             self._started_tasks.pop(str(task_id), None)
 
-    def _clear_finish_request(self, task_id: str | None) -> None:
+    def _clear_finish_request(
+        self, task_id: str | None, run_epoch: int | None = None
+    ) -> None:
         """A RUNNING edge starts a fresh finish budget for a retried task."""
         if not task_id or not self.serial:
+            return
+        if run_epoch is not None and not self._is_run_still_active(task_id, run_epoch):
             return
         try:
             with Session(engine) as session:
@@ -559,8 +617,13 @@ class BambuClient:
                     select(PrintJob)
                     .where(PrintJob.device_id == self.serial)
                     .where(PrintJob.bambu_task_id == str(task_id))
+                    .with_for_update()
                 ).first()
                 if not job:
+                    return
+                if run_epoch is not None and not self._is_run_still_active(
+                    task_id, run_epoch
+                ):
                     return
                 job.status = 4
                 job.finished_at = None
@@ -643,8 +706,12 @@ class BambuClient:
 
     def _on_print_started(self, task_id: str | None = None) -> None:
         self._remember_started_task(task_id)
+        with self._status_lock:
+            run_epoch = self._run_epoch
         t = threading.Thread(
-            target=self._save_print_job_init, args=(task_id,), daemon=True
+            target=self._save_print_job_init,
+            args=(task_id, run_epoch),
+            daemon=True,
         )
         t.start()
 
@@ -669,9 +736,10 @@ class BambuClient:
                 if not job or job.status != 4:
                     return
                 now = datetime.now(UTC)
-                state = self._current_status.get("gcode_state")
+                with self._status_lock:
+                    state = self._current_status.get("gcode_state")
+                    current_task = self._task_id_from_status(self._current_status)
                 live = self._printer_is_live()
-                current_task = self._current_task_id()
                 silence = (
                     time.monotonic() - self._last_seen
                     if self._last_seen is not None
@@ -890,7 +958,12 @@ class BambuClient:
                 # spool that happens to be loaded during the retry.
                 if not job.spool_id:
                     return
-                spool = session.get(Spool, job.spool_id)
+                spool = session.exec(
+                    select(Spool)
+                    .where(Spool.id == job.spool_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).first()
                 if not spool or spool.remaining_unknown:
                     return
                 if self._claim_filament_deduction(session, job.id):
@@ -1012,7 +1085,8 @@ class BambuClient:
                             # Only a finish that was already observed may
                             # start the bounded close countdown; a running
                             # print with a lagging task list must stay open.
-                            last_state = self._current_status.get("gcode_state")
+                            with self._status_lock:
+                                last_state = self._current_status.get("gcode_state")
                             self._defer_finish(
                                 str(task_id),
                                 last_state
@@ -1281,11 +1355,23 @@ class BambuClient:
                 best_delta = delta
         return best
 
-    def _sync_ams_trays(self, ams: dict, signature: str) -> bool:
+    def _sync_ams_trays(
+        self,
+        ams: dict,
+        signature: str,
+        vt_tray: Any = _UNSET,
+        tray_now: Any = _UNSET,
+    ) -> bool:
         if not self.serial:
             return False
+        if vt_tray is _UNSET or tray_now is _UNSET:
+            with self._status_lock:
+                if vt_tray is _UNSET:
+                    vt_tray = copy.deepcopy(self._current_status.get("vt_tray"))
+                if tray_now is _UNSET:
+                    tray_now = self._current_status.get("tray_now")
         with self._ams_lock:
-            ok = self._sync_ams_trays_inner(ams)
+            ok = self._sync_ams_trays_inner(ams, vt_tray=vt_tray, tray_now=tray_now)
         if ok:
             self._ams_failures = 0
             self._ams_retry_after = 0.0
@@ -1378,9 +1464,21 @@ class BambuClient:
             row.updated_at = now
         session.add(row)
 
-    def _sync_ams_trays_inner(self, ams: dict) -> bool:
+    def _sync_ams_trays_inner(
+        self,
+        ams: dict,
+        *,
+        vt_tray: Any = _UNSET,
+        tray_now: Any = _UNSET,
+    ) -> bool:
         """Create and update spools from AMS trays reported by the printer."""
         try:
+            if vt_tray is _UNSET or tray_now is _UNSET:
+                with self._status_lock:
+                    if vt_tray is _UNSET:
+                        vt_tray = copy.deepcopy(self._current_status.get("vt_tray"))
+                    if tray_now is _UNSET:
+                        tray_now = self._current_status.get("tray_now")
             with Session(engine) as session:
                 printer = session.exec(
                     select(Printer).where(Printer.serial == self.serial)
@@ -1389,9 +1487,9 @@ class BambuClient:
                     return True
 
                 try:
-                    tray_now = int(self._current_status.get("tray_now"))
+                    resolved_tray_now: int | None = int(tray_now)
                 except (TypeError, ValueError):
-                    tray_now = None
+                    resolved_tray_now = None
 
                 active_spool: Spool | None = None
                 trays: list[tuple[dict, bool, int, int]] = []
@@ -1408,15 +1506,15 @@ class BambuClient:
                         trays.append(
                             (
                                 tray,
-                                tray_now == (ams_id * 4 + tray_id),
+                                resolved_tray_now == (ams_id * 4 + tray_id),
                                 ams_id,
                                 tray_id,
                             )
                         )
 
-                external = self._current_status.get("vt_tray")
+                external = vt_tray
                 if external:
-                    trays.append((external, tray_now == 254, -1, 0))
+                    trays.append((external, resolved_tray_now == 254, -1, 0))
 
                 for tray, is_active, ams_id, tray_id in trays:
                     tag = self._real_tag(tray.get("tag_uid"))
@@ -1575,12 +1673,24 @@ class BambuClient:
             return printer_service.cloud_client.get_task(task_id)
         return printer_service.cloud_client.get_latest_task_for_printer(self.serial)
 
-    def _save_print_job_init(self, task_id: str | None = None) -> None:
+    def _save_print_job_init(
+        self, task_id: str | None = None, run_epoch: int | None = None
+    ) -> None:
         """Fetch cloud data and save a PrintJob when a print starts."""
         try:
+            if not self._is_run_still_active(task_id, run_epoch):
+                logger.info(
+                    "Skipping job init for task %s: printer is no longer running it",
+                    task_id,
+                )
+                return
+            self._clear_finish_request(task_id, run_epoch)
+
             task = self._fetch_cloud_task(task_id)
             retries = 0
             while not task and retries < TASK_LOOKUP_RETRIES:
+                if not self._is_run_still_active(task_id, run_epoch):
+                    return
                 time.sleep(TASK_LOOKUP_DELAY)
                 retries += 1
                 task = self._fetch_cloud_task(task_id)
@@ -1591,6 +1701,8 @@ class BambuClient:
             trys = 0
             maxTrys = 30
             while task.get("status") != 4 and trys < maxTrys:
+                if not self._is_run_still_active(task_id, run_epoch):
+                    return
                 time.sleep(1)
                 trys += 1
                 task = self._fetch_cloud_task(task_id)
@@ -1614,13 +1726,18 @@ class BambuClient:
                 )
                 return
 
+            if not self._is_run_still_active(cloud_task_id, run_epoch):
+                logger.info(
+                    "Skipping job init write for task %s: printer left RUNNING",
+                    cloud_task_id,
+                )
+                return
+
             with Session(engine) as session:
                 active_spool = self._active_spool(session)
-                title = (
-                    task.get("title")
-                    or self._current_status.get("subtask_name")
-                    or "Unknown"
-                )
+                with self._status_lock:
+                    subtask_name = self._current_status.get("subtask_name")
+                title = task.get("title") or subtask_name or "Unknown"
 
                 # A FAILED -> RUNNING retry reports the same task again. Let
                 # the unique key decide; never insert a second row.
@@ -1647,8 +1764,23 @@ class BambuClient:
                     )
                 )
 
-                # A FAILED -> RUNNING retry reuses the row; it must not
-                # inherit the previous finish countdown.
+                # Lock the row to serialize strictly with _save_print_job,
+                # then re-check the run epoch before resetting finish state so
+                # a late init can never re-open a finished job.
+                session.exec(
+                    select(PrintJob)
+                    .where(PrintJob.device_id == self.serial)
+                    .where(PrintJob.bambu_task_id == cloud_task_id)
+                    .with_for_update()
+                ).first()
+                if not self._is_run_still_active(cloud_task_id, run_epoch):
+                    session.commit()
+                    logger.info(
+                        "Skipping job init update for task %s: printer left RUNNING",
+                        cloud_task_id,
+                    )
+                    return
+
                 session.execute(
                     update(PrintJob)
                     .where(PrintJob.device_id == self.serial)
@@ -1766,13 +1898,20 @@ class BambuClient:
         return round((grams / 1000) * (sum(prices) / len(prices)), 2)
 
     @staticmethod
+    def _positive_weight(value: Any) -> float | None:
+        """Return a positive float gram weight, or None for invalid/non-positive values."""
+        if isinstance(value, bool) or value is None:
+            return None
+        try:
+            grams = float(value)
+        except (TypeError, ValueError):
+            return None
+        return grams if grams > 0 else None
+
+    @staticmethod
     def _positive_slot_weight(slot: dict) -> float:
         """Parse a positive gram weight from a mapping slot, else 0.0."""
-        try:
-            grams = float(slot.get("weight") or 0)
-        except (TypeError, ValueError):
-            return 0.0
-        return grams if grams > 0 else 0.0
+        return BambuClient._positive_weight(slot.get("weight")) or 0.0
 
     def _has_chargeable_slot(
         self,
@@ -1847,8 +1986,10 @@ class BambuClient:
     ) -> None:
         """Update an existing PrintJob and deduct filament once."""
         try:
-            current_task = self._current_task_id()
-            if self._current_status.get("gcode_state") == "RUNNING" and (
+            with self._status_lock:
+                gcode_state = self._current_status.get("gcode_state")
+                current_task = self._task_id_from_status(self._current_status)
+            if gcode_state == "RUNNING" and (
                 task_id is None or current_task is None or str(task_id) == current_task
             ):
                 logger.info(
@@ -1878,7 +2019,9 @@ class BambuClient:
                 return
 
             mapping = task.get("amsDetailMapping") or []
-            if mapping and not self._current_status.get("ams"):
+            with self._status_lock:
+                has_ams = bool(self._current_status.get("ams"))
+            if mapping and not has_ams:
                 # Slot-to-spool resolution needs the tray tags. A bare
                 # connect has no AMS state yet, and the tagless fallback
                 # would charge an untagged roll.
@@ -2127,9 +2270,14 @@ class BambuClient:
                         can_deduct = False
                     else:
                         if not resolved_spools and not has_persisted:
-                            ams = self._current_status.get("ams")
+                            ams, vt_tray, tray_now = self._ams_snapshot()
                             if not ams or not self._sync_ams_trays(
-                                ams, self._ams_signature_for(ams)
+                                ams,
+                                self._ams_signature_for(
+                                    ams, vt_tray=vt_tray, tray_now=tray_now
+                                ),
+                                vt_tray,
+                                tray_now,
                             ):
                                 can_deduct = False
                                 logger.warning(
@@ -2314,22 +2462,46 @@ class BambuClient:
                             "Left the filament deduction for task %s unclaimed",
                             cloud_task_id,
                         )
-                elif self._claim_filament_deduction(session, job.id):
-                    # Only claim attribution when stock actually moves.
-                    if usage:
-                        self._persist_filament_usage(session, job, usage)
-                    self._deduct_filament_from_spools(
-                        session,
-                        task,
-                        resolved_spools or None,
-                        job.spool_id,
-                    )
-                    deducted = True
                 else:
-                    logger.info(
-                        "Skipped deduction for task %s: already claimed",
-                        cloud_task_id,
+                    effective_weight = self._positive_weight(
+                        task.get("weight") or job.weight
                     )
+                    locked_spool = (
+                        session.exec(
+                            select(Spool)
+                            .where(Spool.id == job.spool_id)
+                            .with_for_update()
+                            .execution_options(populate_existing=True)
+                        ).first()
+                        if job.spool_id
+                        else None
+                    )
+                    if (
+                        not locked_spool
+                        or locked_spool.remaining_unknown
+                        or effective_weight is None
+                    ):
+                        logger.warning(
+                            "Left the filament deduction for task %s unclaimed",
+                            cloud_task_id,
+                        )
+                    elif self._claim_filament_deduction(session, job.id):
+                        # Only claim attribution when stock actually moves.
+                        if usage:
+                            self._persist_filament_usage(session, job, usage)
+                        self._deduct_filament_from_spools(
+                            session,
+                            task,
+                            resolved_spools or None,
+                            job.spool_id,
+                            fallback_weight=job.weight,
+                        )
+                        deducted = True
+                    else:
+                        logger.info(
+                            "Skipped deduction for task %s: already claimed",
+                            cloud_task_id,
+                        )
 
                 if preserved_finish_state == "ABANDONED" or (
                     not deducted and preserved_finish_state
@@ -2510,7 +2682,8 @@ class BambuClient:
             slot_id = slot.get("slot")
 
         untagged_tray = False
-        ams_block = self._current_status.get("ams") or {}
+        with self._status_lock:
+            ams_block = copy.deepcopy(self._current_status.get("ams")) or {}
         # The real MQTT payload nests the units under ``ams.ams``; the flat
         # list form is kept for older callers and tests.
         units = ams_block.get("ams", []) if isinstance(ams_block, dict) else ams_block
@@ -2780,6 +2953,7 @@ class BambuClient:
         task: dict,
         resolved_by_slot: dict[tuple[int, int], Spool] | None = None,
         preferred_spool_id: uuid.UUID | None = None,
+        fallback_weight: float | None = None,
     ) -> None:
         """Deduct filament usage per color slot from the correct spools.
 
@@ -2787,18 +2961,28 @@ class BambuClient:
         """
         ams_mapping = task.get("amsDetailMapping", []) or []
         if not ams_mapping:
+            effective_weight = self._positive_weight(
+                task.get("weight") or fallback_weight
+            )
             # An unmapped print must charge the spool recorded at start,
             # not whichever spool is active when the finish arrives.
             spool = (
-                session.get(Spool, preferred_spool_id) if preferred_spool_id else None
+                session.exec(
+                    select(Spool)
+                    .where(Spool.id == preferred_spool_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).first()
+                if preferred_spool_id
+                else None
             )
-            if spool and task.get("weight") and not spool.remaining_unknown:
-                self._subtract_spool_weight(session, spool, task["weight"])
-                logger.info(f"Deducted {task['weight']}g from spool {spool.id}")
+            if spool and effective_weight is not None and not spool.remaining_unknown:
+                self._subtract_spool_weight(session, spool, effective_weight)
+                logger.info(f"Deducted {effective_weight}g from spool {spool.id}")
             elif not preferred_spool_id:
                 logger.warning(
                     "Unmapped finish has no recorded start spool; skipped %sg",
-                    task.get("weight") or 0,
+                    effective_weight or 0,
                 )
             return
 
@@ -2892,14 +3076,16 @@ class BambuClient:
         ):
             connected = False
         reauth_required = self._reauth_required
-        if not self._current_status:
+        with self._status_lock:
+            status_copy = copy.deepcopy(self._current_status)
+        if not status_copy:
             return {
                 "connected": connected,
                 "status": "no_data",
                 "reauth_required": reauth_required,
             }
         return {
-            **self._current_status,
+            **status_copy,
             "connected": connected,
             "reauth_required": reauth_required,
         }

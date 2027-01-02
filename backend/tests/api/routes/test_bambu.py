@@ -80,13 +80,18 @@ def _sign_out_wins_over(
     lock_blocked = threading.Event()
     errors: list[BaseException] = []
 
-    def fake_login(code: str | None = None) -> None:
+    def fake_login(
+        _code: str | None = None,
+        *,
+        email: str | None = None,
+        password: str | None = None,
+    ) -> None:
         entered.set()
         if not release.wait(5):
             raise TimeoutError("login was never released")
         printer_service.cloud_client.token = "race-token"
-        printer_service.cloud_client.email = "race@example.com"
-        printer_service.cloud_client.password = "secret"
+        printer_service.cloud_client.email = email or "race@example.com"
+        printer_service.cloud_client.password = password or "secret"
 
     original_clear = crud.clear_cloud_credentials
 

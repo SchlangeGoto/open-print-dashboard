@@ -1,8 +1,10 @@
 import logging
-from urllib.parse import urlparse
+import re
 
 import cloudscraper
 import requests
+from urllib3.exceptions import LocationParseError
+from urllib3.util import parse_url
 
 from app.core.bambu_exceptions import (
     CloudflareError,
@@ -25,18 +27,45 @@ DEFAULT_TIMEOUT = 15
 # else is refused so the endpoint cannot be used as an SSRF proxy.
 ALLOWED_COVER_HOSTS = ("bblmw.com", "bambulab.com")
 MAX_COVER_BYTES = 10 * 1024 * 1024
+_STRICT_HOST_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$"
+)
+
+
+def _parse_allowed_cover_url(url: str) -> str | None:
+    if not isinstance(url, str) or not url:
+        return None
+    if "\\" in url or any(
+        ord(ch) <= 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in url
+    ):
+        return None
+    try:
+        parsed = parse_url(url)
+    except LocationParseError:
+        return None
+    if (parsed.scheme or "").lower() != "https":
+        return None
+    if parsed.auth is not None or "://" not in url:
+        return None
+    authority = (
+        url.split("://", 1)[1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    )
+    if "@" in authority or "%" in authority:
+        return None
+    if parsed.port not in (None, 443):
+        return None
+    host = (parsed.host or "").lower()
+    if not host or not _STRICT_HOST_RE.match(host):
+        return None
+    if not any(
+        host == domain or host.endswith(f".{domain}") for domain in ALLOWED_COVER_HOSTS
+    ):
+        return None
+    return parsed.url
 
 
 def is_allowed_cover_url(url: str) -> bool:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"}:
-        return False
-    host = (parsed.hostname or "").lower()
-    if not host:
-        return False
-    return any(
-        host == domain or host.endswith(f".{domain}") for domain in ALLOWED_COVER_HOSTS
-    )
+    return _parse_allowed_cover_url(url) is not None
 
 
 class BambuCloudClient:
@@ -55,6 +84,7 @@ class BambuCloudClient:
         self.password = None
         self.token = None
         self.user_id = None
+        self._session_generation = 0
 
     def set_credentials(self, email: str, password: str):
         self.email = email
@@ -63,23 +93,43 @@ class BambuCloudClient:
     def _load_credentials(self):
         """Load credentials from db only when needed."""
         if not self.email:
+            gen = self._session_generation
             creds = get_cloud_credentials()
-            self.email = creds.get("email")
-            self.password = creds.get("password")
+            if self._session_generation == gen:
+                self.email = creds.get("email")
+                self.password = creds.get("password")
 
     def _load_token(self):
         """Load token from db only when needed."""
         if not self.token:
-            self.token = get_cloud_token()
+            gen = self._session_generation
+            token = get_cloud_token()
+            if self._session_generation == gen:
+                self.token = token
 
-    def login(self, code: str | None = None):
+    def login(
+        self,
+        code: str | None = None,
+        *,
+        email: str | None = None,
+        password: str | None = None,
+    ):
         """Authenticate and store the access token.
 
         If the API requests email-based verification, the user is prompted
-        interactively for the code and the login request is repeated.
+        interactively for the code and the login request is repeated. Explicit
+        credentials are only saved on the client once authentication succeeds.
         """
-        self._load_credentials()
-        payload = {"account": self.email, "password": self.password}
+        if email is None and password is None:
+            self._load_credentials()
+            account_email = self.email
+            account_password = self.password
+        else:
+            account_email = email
+            account_password = password
+        if not account_email or not account_password:
+            raise NotLoggedInError()
+        payload = {"account": account_email, "password": account_password}
         if code:
             payload["code"] = code
         resp = requests.post(
@@ -112,6 +162,9 @@ class BambuCloudClient:
         # Bambu returns loginType="verifyCode" if 2FA email was sent
         if data.get("loginType") == "verifyCode" and not code:
             raise CodeRequiredError()
+        if email is not None or password is not None:
+            self.email = email
+            self.password = password
         self.token = data["accessToken"]
         # The user id belongs to the account behind the token.
         self.user_id = None
@@ -127,14 +180,17 @@ class BambuCloudClient:
         """Fetch and cache the current user's Bambu Cloud user id."""
         if self.user_id:
             return self.user_id
+        gen = self._session_generation
         resp = requests.get(
             f"{BASE_URL}/v1/design-user-service/my/preference",
             headers=self._headers(),
             timeout=DEFAULT_TIMEOUT,
         )
         resp.raise_for_status()
-        self.user_id = resp.json()["uid"]
-        return self.user_id
+        uid = resp.json()["uid"]
+        if self._session_generation == gen:
+            self.user_id = uid
+        return uid
 
     def get_devices(self) -> list[dict]:
         """List all printers on your account."""
@@ -220,6 +276,7 @@ class BambuCloudClient:
         Also used to validate the token is still active.
         """
         self._load_token()
+        gen = self._session_generation
         resp = requests.get(
             f"{BASE_URL}/v1/design-user-service/my/preference",
             headers=self._headers(),
@@ -227,11 +284,13 @@ class BambuCloudClient:
         )
         resp.raise_for_status()
         data = resp.json()
-        self.user_id = data.get("uid")
+        if self._session_generation == gen:
+            self.user_id = data.get("uid")
         return data
 
     def reset_session(self) -> None:
         """Forget the in-memory Bambu Cloud session."""
+        self._session_generation += 1
         self.email = None
         self.password = None
         self.token = None
@@ -245,12 +304,13 @@ class BambuCloudClient:
         Returns ``(content, media_type)`` so the proxy can keep the real
         image type instead of always claiming JPEG.
         """
-        if not is_allowed_cover_url(url):
+        safe_url = _parse_allowed_cover_url(url)
+        if safe_url is None:
             logger.warning("Refused to fetch a cover image from %s", url)
             return None
         try:
             with requests.get(
-                url, timeout=DEFAULT_TIMEOUT, allow_redirects=False, stream=True
+                safe_url, timeout=DEFAULT_TIMEOUT, allow_redirects=False, stream=True
             ) as resp:
                 resp.raise_for_status()
                 if resp.is_redirect or resp.status_code >= 300:

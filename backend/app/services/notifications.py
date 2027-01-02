@@ -55,10 +55,11 @@ def send_push_to_all(
         response = None
         for attempt in range(2):
             try:
-                response = requests.post(
+                resp = requests.post(
                     EXPO_PUSH_URL, json=messages, timeout=TIMEOUT_SECONDS
                 )
-                response.raise_for_status()
+                resp.raise_for_status()
+                response = resp
                 break
             except (requests.RequestException, ValueError) as exc:
                 if attempt == 0:
@@ -67,25 +68,45 @@ def send_push_to_all(
         if response is None:
             continue
         try:
-            tickets = response.json().get("data") or []
+            payload = response.json()
         except ValueError:
+            continue
+        if not isinstance(payload, dict):
+            logger.warning(
+                "Unexpected Expo push response payload: %s", type(payload).__name__
+            )
+            continue
+        tickets = payload.get("data") or []
+        if not isinstance(tickets, list):
+            logger.warning(
+                "Unexpected Expo push ticket list: %s", type(tickets).__name__
+            )
             continue
 
         dead: list[str] = []
         for token, ticket in zip(chunk, tickets, strict=False):
+            if not isinstance(ticket, dict):
+                logger.warning("Unexpected Expo push ticket entry: %r", ticket)
+                continue
             if ticket.get("status") == "ok":
                 sent += 1
                 continue
-            details = ticket.get("details") or {}
+            raw_details = ticket.get("details")
+            details = raw_details if isinstance(raw_details, dict) else {}
             logger.warning(
                 "Expo rejected a push message: %s", details.get("error", ticket)
             )
             if details.get("error") == "DeviceNotRegistered":
                 dead.append(token)
         if dead:
-            with Session(engine) as session:
-                session.execute(delete(PushToken).where(col(PushToken.token).in_(dead)))
-                session.commit()
+            try:
+                with Session(engine) as session:
+                    session.execute(
+                        delete(PushToken).where(col(PushToken.token).in_(dead))
+                    )
+                    session.commit()
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Could not delete dead push tokens: %s", exc)
     return sent
 
 

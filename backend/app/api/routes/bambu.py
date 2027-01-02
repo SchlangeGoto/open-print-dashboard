@@ -37,6 +37,7 @@ class BambuVerifyRequest(SQLModel):
 
 
 _pending_login = False
+_pending_credentials: tuple[str, str] | None = None
 
 
 @router.post("/login/start", dependencies=[Depends(reject_in_demo_mode)])
@@ -45,24 +46,28 @@ def login_start(payload: BambuLoginRequest) -> Any:
     Start a Bambu Lab cloud login. Some accounts require an email code before
     the login completes; in that case ``requireCode`` is returned.
     """
-    global _pending_login
+    global _pending_login, _pending_credentials
     with printer_service.auth_lock():
         if get_cloud_token() and printer_service.cloud_client.is_token_valid():
             raise HTTPException(status_code=400, detail="Already logged in")
-        printer_service.cloud_client.email = payload.email
-        printer_service.cloud_client.password = payload.password
         try:
-            printer_service.login()
+            printer_service.login(email=payload.email, password=payload.password)
             _pending_login = False
+            _pending_credentials = None
             return {"message": "Login successful"}
         except CodeRequiredError:
             _pending_login = True
+            _pending_credentials = (payload.email, payload.password)
             return {"requireCode": True, "message": "Check your email for a code"}
         except CloudflareError:
+            _pending_login = False
+            _pending_credentials = None
             raise HTTPException(
                 status_code=503, detail="Blocked by Cloudflare, try again later"
             )
         except Exception:
+            _pending_login = False
+            _pending_credentials = None
             # Never reflect upstream/Bambu error text (hosts, account ids).
             logger.exception("Bambu Cloud login failed")
             raise HTTPException(
@@ -75,14 +80,16 @@ def login_verify(payload: BambuVerifyRequest) -> Any:
     """
     Complete a Bambu Lab cloud login with the emailed verification code.
     """
-    global _pending_login
+    global _pending_login, _pending_credentials
     with printer_service.auth_lock():
         if not _pending_login:
             raise HTTPException(status_code=400, detail="No pending login session")
 
+        email, password = _pending_credentials or (None, None)
         try:
-            printer_service.login(payload.code)
+            printer_service.login(payload.code, email=email, password=password)
             _pending_login = False
+            _pending_credentials = None
             return {"message": "Login successful"}
         except CodeExpiredError:
             return {
@@ -115,9 +122,10 @@ def get_profile() -> Any:
 )
 def delete_session(session: SessionDep) -> Any:
     """Sign out of Bambu Cloud and forget the stored account credentials."""
-    global _pending_login
+    global _pending_login, _pending_credentials
     with printer_service.auth_lock():
         _pending_login = False
+        _pending_credentials = None
         crud.clear_cloud_credentials(session=session)
         printer_service.disconnect()
         printer_service.cloud_client.reset_session()

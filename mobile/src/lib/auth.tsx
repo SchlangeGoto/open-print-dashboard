@@ -88,6 +88,24 @@ interface AuthContextValue {
 
 export type TenantLoadResult = "ok" | "expired" | "failed";
 
+const PUSH_UNREGISTER_TIMEOUT_MS = 3_000;
+
+async function unregisterPushTokenWithTimeout(api: ApiClient): Promise<void> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      unregisterPushToken(api),
+      new Promise<void>((resolve) => {
+        timeoutId = setTimeout(resolve, PUSH_UNREGISTER_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -100,6 +118,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const restoreEpoch = useRef(0);
 
   const applyTenants = useCallback(async (list: TenantMembership[]) => {
+    if (!Array.isArray(list)) {
+      setTenants([]);
+      setActiveTenantId(sessionTenantId);
+      return;
+    }
     setTenants(list);
     const stored = list.find(
       (tenant) => tenant.id === sessionTenantId && tenant.is_active,
@@ -179,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveTenantId(null);
       setNeedsTenantSelection(false);
       setStatus("logged-out");
+      void clearStoredTenantId().catch(() => undefined);
     };
     tenantInvalidHandler = () => {
       // The active membership was removed or the tenant was deactivated.
@@ -267,8 +291,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ) {
           apiClient.invalidateSession();
           sessionTokens = null;
+          sessionTenantId = null;
           try {
             await clearStoredSession();
+            await clearStoredTenantId();
           } catch {
             // Storage may be unavailable; still drop the in-memory session
             // instead of looping back to the server screen.
@@ -360,10 +386,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Session is verified; now cleanly retire the old session and commit.
       apiClient.invalidateSession();
-      await Promise.race([
-        unregisterPushToken(apiClient),
-        new Promise<void>((resolve) => setTimeout(resolve, 3000)),
-      ]);
+      await unregisterPushTokenWithTimeout(apiClient);
       if (generation !== restoreEpoch.current) {
         revokeMinted();
         return false;
@@ -419,10 +442,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     restoreEpoch.current += 1;
     // Do not let an unreachable push endpoint hold the logout button.
-    await Promise.race([
-      unregisterPushToken(apiClient),
-      new Promise<void>((resolve) => setTimeout(resolve, 3000)),
-    ]);
+    await unregisterPushTokenWithTimeout(apiClient);
     try {
       await apiClient.logout();
     } finally {
@@ -431,6 +451,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setTenants([]);
       setActiveTenantId(null);
       setNeedsTenantSelection(false);
+      await clearStoredTenantId().catch(() => undefined);
       setStatus("logged-out");
     }
   }, []);
@@ -443,15 +464,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setServerUrl = useCallback(async (input: string) => {
-    restoreEpoch.current += 1;
     const normalized = normalizeServerUrl(input);
     if (normalized === sessionServerUrl) {
       setServerUrlState(normalized);
       return;
     }
+    restoreEpoch.current += 1;
 
-    // The token belongs to the old server; remove it before the URL changes.
-    await unregisterPushToken(apiClient);
+    // The token belongs to the old server; remove it before the URL changes,
+    // but do not let an unreachable old server block switching servers.
+    await unregisterPushTokenWithTimeout(apiClient);
+    restoreEpoch.current += 1;
     apiClient.invalidateSession();
     // Mutate the in-memory session synchronously before the first await, so
     // an in-flight refresh cannot persist the old server's session after the

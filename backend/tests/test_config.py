@@ -1,3 +1,5 @@
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -33,6 +35,9 @@ def test_generates_and_persists_a_key_when_missing(tmp_path: Path) -> None:
     assert path.exists()
     assert len(settings.SECRET_KEY) == 64
     assert path.read_text().strip() == settings.SECRET_KEY
+    assert list(tmp_path.glob("*.tmp")) == []
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_replaces_the_placeholder(tmp_path: Path) -> None:

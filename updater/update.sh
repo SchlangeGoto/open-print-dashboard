@@ -533,10 +533,25 @@ while true; do
         write_status error "$requested" \
           "Update failed after a database migration. Automatic rollback skipped; restore $backup_path before downgrading."
       elif [ -n "$current" ]; then
+        if [ -f "$ENV_BACKUP" ]; then
+          env_tmp=$(mktemp "$(dirname "$ENV_FILE")/.env.tmp.XXXXXX" 2>/dev/null || true)
+          if [ -z "$env_tmp" ] ||
+             ! cp "$ENV_BACKUP" "$env_tmp" ||
+             ! chmod 600 "$env_tmp" ||
+             ! mv "$env_tmp" "$ENV_FILE"; then
+            [ -z "$env_tmp" ] || rm -f "$env_tmp"
+            write_status error "$requested" \
+              "Update failed and .env could not be restored from backup. Restore $ENV_BACKUP from the updater_private volume manually."
+            rmdir "$LOCK_DIR"
+            sleep 5
+            continue
+          fi
+        else
+          sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$current/" "$ENV_FILE"
+          sed -i "s/^APP_VERSION=.*/APP_VERSION=$current/" "$ENV_FILE"
+          chmod 600 "$ENV_FILE"
+        fi
         restore_release_config
-        sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$current/" "$ENV_FILE"
-        sed -i "s/^APP_VERSION=.*/APP_VERSION=$current/" "$ENV_FILE"
-        chmod 600 "$ENV_FILE"
         if compose pull backend frontend >/dev/null 2>&1 &&
            compose up -d --no-deps backend frontend >/dev/null 2>&1 &&
            wait_for_url "$HEALTH_URL" "$HEALTH_ATTEMPTS" >/dev/null 2>&1 &&

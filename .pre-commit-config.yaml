@@ -1,3 +1,5 @@
+default_install_hook_types: [pre-commit, commit-msg]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -29,3 +31,11 @@ repos:
     hooks:
       - id: shellcheck
         files: ^(install\.sh|updater/update\.sh|backend/docker-entrypoint\.sh)$
+
+  - repo: local
+    hooks:
+      - id: conventional-commit
+        name: Conventional commit message
+        entry: python3 scripts/check-conventions.py commit-msg
+        language: system
+        stages: [commit-msg]

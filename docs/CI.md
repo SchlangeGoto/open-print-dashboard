@@ -17,6 +17,7 @@ This repository uses GitHub Actions for three kinds of work:
 | Test Site | `.github/workflows/test-site.yml` | PRs touching `site/` | ESLint, `tsc --noEmit`, static export |
 | Test Frontend E2E | `.github/workflows/test-e2e.yml` | PRs touching `frontend/` | Playwright smoke tests against the production build in demo mode |
 | Pre-commit | `.github/workflows/pre-commit.yml` | Every PR | Runs the pre-commit hooks on changed files |
+| PR Conventions | `.github/workflows/pr-conventions.yml` | Every PR opened, edited, synchronized, or reopened | Validates PR title, branch name (automation branches exempt), and commit subjects against `docs/CONVENTIONS.md` |
 | Lint Workflows | `.github/workflows/lint-workflows.yml` | Workflow changes, manual | Runs `actionlint` on GitHub Actions files |
 | Zizmor | `.github/workflows/zizmor.yml` | Every PR, push to `main`, manual | Security analysis of workflows (template injection, permissions, unpinned actions) |
 | OpenSSF Scorecard | `.github/workflows/scorecard.yml` | Push to `main`, weekly, branch-rule changes | Supply-chain posture; publishes SARIF |
@@ -46,8 +47,33 @@ Install the hooks once:
 ```bash
 python -m pip install pre-commit
 pre-commit install
-pre-commit run          # staged files
+pre-commit run          # staged files; installs pre-commit + commit-msg hooks
 ```
+
+`pre-commit install` installs both the file hooks and the `commit-msg` hook,
+which validates Conventional Commit messages with
+`scripts/check-conventions.py`.
+
+### Commit, branch, and PR conventions
+
+Validate a commit message file locally:
+
+```bash
+python3 scripts/check-conventions.py commit-msg .git/COMMIT_EDITMSG
+```
+
+Validate a PR title, branch, and commit subjects:
+
+```bash
+python3 scripts/check-conventions.py pr \
+  --title "docs(contrib): add shared conventions" \
+  --branch "docs/contribution-conventions" \
+  --subjects-file /tmp/commit-subjects.txt
+```
+
+The `PR Conventions` workflow runs the same check on every PR. It is advisory
+until `pr-conventions` is added to the required status checks on the **Protect
+main** ruleset. See [`docs/CONVENTIONS.md`](CONVENTIONS.md) for the rules.
 
 Backend, from `backend/`:
 
@@ -98,8 +124,7 @@ npm run build
 - Branch deletion blocked
 - No admin bypass
 
-Required status checks are enabled on the **Protect main** ruleset and match
-the checks that run on **every** PR to `main`:
+Required status checks are enabled on the **Protect main** ruleset:
 
 - `test-backend`
 - `test-frontend`

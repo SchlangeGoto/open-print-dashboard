@@ -70,7 +70,8 @@ python -m json.tool mobile/app.json >/dev/null
 ```
 
 If the release includes other changes, run the checks for those areas as
-described in [`docs/CI.md`](CI.md). Commit with a conventional message:
+described in [`docs/CI.md`](CI.md). Commit with a conventional message (see
+[`docs/CONVENTIONS.md`](CONVENTIONS.md)):
 
 ```bash
 git add mobile/app.json frontend/lib/demo-api.ts docs/release-notes/vX.Y.Z.md

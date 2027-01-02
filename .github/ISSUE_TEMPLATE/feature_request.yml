@@ -3,11 +3,19 @@ description: Suggest an improvement or a new capability
 title: "[feature]: "
 labels: ["enhancement"]
 body:
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this idea is not already covered.
+          required: true
+
   - type: textarea
     id: problem
     attributes:
       label: What problem does this solve?
-      description: Describe the need, not only the proposed solution.
+      description: Describe the need and who benefits before proposing a solution.
     validations:
       required: true
 
@@ -34,6 +42,7 @@ body:
         - Mobile app
         - Marketing site
         - Docker / deployment
+        - Updater / installer
         - Other
     validations:
       required: true
@@ -42,4 +51,4 @@ body:
     id: context
     attributes:
       label: Additional context
-      description: Screenshots, mockups, or links.
+      description: Screenshots, mockups, or links. Remove secrets and personal data.

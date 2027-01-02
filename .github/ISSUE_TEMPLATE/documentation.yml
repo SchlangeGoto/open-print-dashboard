@@ -1,0 +1,41 @@
+name: Documentation issue
+description: Report wrong, missing, or unclear documentation
+title: "[docs]: "
+labels: ["documentation"]
+body:
+  - type: textarea
+    id: location
+    attributes:
+      label: Where is the problem?
+      description: File path, section heading, or URL.
+      placeholder: docs/INSTALL.md, "Updating" section
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: fix
+    attributes:
+      label: Suggested correction or addition
+      description: Wording, commands, or an example that would fix it.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - README / docs
+        - Setup / installation
+        - Configuration / .env.example
+        - API
+        - Deployment / updater
+        - Contributing / conventions
+        - Other
+    validations:
+      required: true

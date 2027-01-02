@@ -1,7 +1,6 @@
 import logging
 import re
 
-import cloudscraper
 import requests
 from urllib3.exceptions import LocationParseError
 from urllib3.util import parse_url
@@ -30,14 +29,15 @@ MAX_COVER_BYTES = 10 * 1024 * 1024
 _STRICT_HOST_RE = re.compile(
     r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$"
 )
+_INVALID_URL_CHAR_RE = re.compile(r"[\\\x00-\x20\x7f\s]")
 
 
 def _parse_allowed_cover_url(url: str) -> str | None:
-    if not isinstance(url, str) or not url:
+    if not isinstance(url, str) or len(url) < 9:
         return None
-    if "\\" in url or any(
-        ord(ch) <= 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in url
-    ):
+    if not url.startswith("https://") and url[:8].lower() != "https://":
+        return None
+    if _INVALID_URL_CHAR_RE.search(url) is not None:
         return None
     try:
         parsed = parse_url(url)
@@ -45,11 +45,9 @@ def _parse_allowed_cover_url(url: str) -> str | None:
         return None
     if (parsed.scheme or "").lower() != "https":
         return None
-    if parsed.auth is not None or "://" not in url:
+    if parsed.auth is not None:
         return None
-    authority = (
-        url.split("://", 1)[1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-    )
+    authority = url[8:].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
     if "@" in authority or "%" in authority:
         return None
     if parsed.port not in (None, 443):
@@ -140,6 +138,8 @@ class BambuCloudClient:
 
         if resp.status_code == 403 and "cloudflare" in resp.text.lower():
             logger.debug("Cloudflare detected, using cloudscraper")
+            import cloudscraper
+
             scraper = cloudscraper.create_scraper()
             resp = scraper.post(
                 f"{BASE_URL}/v1/user-service/user/login",

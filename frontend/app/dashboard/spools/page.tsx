@@ -100,15 +100,15 @@ export default function SpoolsPage() {
 
   const [form, setForm] = useState<{
     filament_id: string;
-    total_weight_g: number;
-    remaining_g: number | "";
+    total_weight_g: string;
+    remaining_g: string;
     price_per_kg: string;
     purchased_at: string;
     notes: string;
   }>({
     filament_id: "",
-    total_weight_g: 1000,
-    remaining_g: 1000,
+    total_weight_g: "1000",
+    remaining_g: "1000",
     price_per_kg: "",
     purchased_at: "",
     notes: "",
@@ -226,8 +226,8 @@ export default function SpoolsPage() {
     const firstFilament = filaments.length > 0 ? String(filaments[0].id) : "";
     setForm({
       filament_id: firstFilament,
-      total_weight_g: 1000,
-      remaining_g: 1000,
+      total_weight_g: "1000",
+      remaining_g: "1000",
       price_per_kg: defaultPriceFor(firstFilament),
       purchased_at: "",
       notes: "",
@@ -240,11 +240,14 @@ export default function SpoolsPage() {
   function beginEdit(s: any) {
     setForm({
       filament_id: String(s.filament_id ?? ""),
-      total_weight_g: s.total_weight_g,
+      total_weight_g: s.total_weight_g != null ? String(s.total_weight_g) : "",
       // Leave the field empty: the stored value is only the nominal capacity,
       // not a measurement. Omitting it from the PUT keeps the unknown state.
-      remaining_g: s.remaining_unknown ? "" : s.remaining_g,
-      price_per_kg: s.price_per_kg ?? "",
+      remaining_g:
+        s.remaining_unknown || s.remaining_g == null
+          ? ""
+          : String(s.remaining_g),
+      price_per_kg: s.price_per_kg != null ? String(s.price_per_kg) : "",
       purchased_at: s.purchased_at
         ? format(new Date(s.purchased_at), "yyyy-MM-dd")
         : "",
@@ -263,10 +266,13 @@ export default function SpoolsPage() {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    const totalWeightTrimmed = form.total_weight_g.trim();
+    const remainingTrimmed = form.remaining_g.trim();
+    const priceTrimmed = form.price_per_kg.trim();
     const payload: Record<string, unknown> = {
       filament_id: form.filament_id || null,
-      total_weight_g: Number(form.total_weight_g),
-      price_per_kg: form.price_per_kg ? Number(form.price_per_kg) : null,
+      total_weight_g: Number(totalWeightTrimmed),
+      price_per_kg: priceTrimmed !== "" ? Number(priceTrimmed) : null,
       purchased_at: form.purchased_at
         ? new Date(`${form.purchased_at}T00:00:00`).toISOString()
         : null,
@@ -274,8 +280,8 @@ export default function SpoolsPage() {
     };
     // Only send the weight when the user actually entered one. A blank field
     // on an unknown spool must not confirm the nominal placeholder.
-    if (form.remaining_g !== "") {
-      payload.remaining_g = Number(form.remaining_g);
+    if (remainingTrimmed !== "") {
+      payload.remaining_g = Number(remainingTrimmed);
     }
     setSaving(true);
     setFormError(null);
@@ -615,7 +621,11 @@ export default function SpoolsPage() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 text-[10px] text-muted-foreground">
-                    <span>{s.price_per_kg ? `€${s.price_per_kg}/kg` : "No price"}</span>
+                    <span>
+                      {s.price_per_kg != null
+                        ? `€${s.price_per_kg}/kg`
+                        : "No price"}
+                    </span>
                     <span className="text-right">
                       {s.last_used_at ? formatDate(s.last_used_at) : "Never used"}
                     </span>
@@ -708,8 +718,11 @@ export default function SpoolsPage() {
                 <Input
                   id="total-weight"
                   type="number"
+                  min="1"
                   value={form.total_weight_g}
-                  onChange={(e) => setForm({ ...form, total_weight_g: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setForm({ ...form, total_weight_g: e.target.value })
+                  }
                   required
                 />
               </Field>
@@ -718,13 +731,10 @@ export default function SpoolsPage() {
                 <Input
                   id="remaining"
                   type="number"
+                  min="0"
                   value={form.remaining_g}
                   onChange={(e) =>
-                    setForm({
-                      ...form,
-                      remaining_g:
-                        e.target.value === "" ? "" : Number(e.target.value),
-                    })
+                    setForm({ ...form, remaining_g: e.target.value })
                   }
                   required={!editingUnknown}
                 />
@@ -743,6 +753,7 @@ export default function SpoolsPage() {
                 <Input
                   id="price"
                   type="number"
+                  min="0"
                   step="0.01"
                   placeholder="24.99"
                   value={form.price_per_kg}
@@ -869,7 +880,7 @@ export default function SpoolsPage() {
           filament={getFilament(selectedSpool.filament_id)}
           onClose={() => setSelectedSpool(null)}
           onUnload={
-            selectedSpool.active
+            selectedSpool.active || selectedSpool.printer_id
               ? async () => {
                   await unloadSpool(selectedSpool);
                 }

@@ -197,9 +197,21 @@ export default function PrintsPage() {
       );
     }
     list.sort((a, b) => {
-      const av = a[sortKey] ?? "";
-      const bv = b[sortKey] ?? "";
-      return sortDir === "asc" ? (av > bv ? 1 : -1) : av < bv ? 1 : -1;
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      const aMissing = av == null;
+      const bMissing = bv == null;
+      if (aMissing && bMissing) return 0;
+      if (aMissing) return 1;
+      if (bMissing) return -1;
+
+      let cmp: number;
+      if (typeof av === "number" && typeof bv === "number") {
+        cmp = av - bv;
+      } else {
+        cmp = String(av).localeCompare(String(bv));
+      }
+      return cmp === 0 ? 0 : sortDir === "asc" ? cmp : -cmp;
     });
     return list;
   }, [prints, filter, filamentFilter, spools, filaments, sortKey, sortDir]);

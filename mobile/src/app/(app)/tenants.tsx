@@ -3,7 +3,9 @@ import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -203,7 +205,14 @@ export default function TenantsScreen() {
                         size="sm"
                         variant="secondary"
                         disabled={!tenant.is_active}
-                        onPress={() => switchTenant(tenant.id)}
+                        onPress={() => {
+                          void switchTenant(tenant.id).catch((err) => {
+                            Alert.alert(
+                              "Could not switch tenant",
+                              err instanceof Error ? err.message : "Try again.",
+                            );
+                          });
+                        }}
                       />
                       <AppButton
                         title={tenant.is_active ? "Deactivate" : "Activate"}
@@ -232,42 +241,48 @@ export default function TenantsScreen() {
           style={styles.backdrop}
           onPress={() => setCreateOpen(false)}
         />
-        <View style={styles.sheet}>
-          <Card style={styles.sheetCard}>
-            <AppText variant="heading">Create a tenant</AppText>
-            <AppText variant="caption" muted>
-              The workspace starts empty. Invite its owner afterwards.
-            </AppText>
-            <TextField
-              label="Name"
-              value={name}
-              onChangeText={setName}
-              placeholder="Acme"
-            />
-            <TextField
-              label="Slug"
-              value={slug}
-              onChangeText={(value) => setSlug(value.toLowerCase())}
-              placeholder="acme"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <View style={styles.sheetActions}>
-              <AppButton
-                title="Cancel"
-                variant="ghost"
-                size="sm"
-                onPress={() => setCreateOpen(false)}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.keyboardAvoid}
+          pointerEvents="box-none"
+        >
+          <View style={styles.sheet} pointerEvents="box-none">
+            <Card style={styles.sheetCard}>
+              <AppText variant="heading">Create a tenant</AppText>
+              <AppText variant="caption" muted>
+                The workspace starts empty. Invite its owner afterwards.
+              </AppText>
+              <TextField
+                label="Name"
+                value={name}
+                onChangeText={setName}
+                placeholder="Acme"
               />
-              <AppButton
-                title="Create"
-                size="sm"
-                loading={busy}
-                onPress={() => void create()}
+              <TextField
+                label="Slug"
+                value={slug}
+                onChangeText={(value) => setSlug(value.toLowerCase())}
+                placeholder="acme"
+                autoCapitalize="none"
+                autoCorrect={false}
               />
-            </View>
-          </Card>
-        </View>
+              <View style={styles.sheetActions}>
+                <AppButton
+                  title="Cancel"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => setCreateOpen(false)}
+                />
+                <AppButton
+                  title="Create"
+                  size="sm"
+                  loading={busy}
+                  onPress={() => void create()}
+                />
+              </View>
+            </Card>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );
@@ -320,6 +335,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: "#00000088",
+  },
+  keyboardAvoid: {
+    flex: 1,
   },
   sheet: {
     flex: 1,

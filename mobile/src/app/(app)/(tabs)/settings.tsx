@@ -81,7 +81,7 @@ export default function SettingsScreen() {
   }
 
   function handleShareDiagnostics() {
-    void Share.share({ message: diagnostics });
+    void Share.share({ message: diagnostics }).catch(() => undefined);
   }
 
   function handleLogout() {
@@ -172,7 +172,14 @@ export default function SettingsScreen() {
                 }}
                 disabled={!tenant.is_active}
                 onPress={() => {
-                  void switchTenant(tenant.id).then(() => router.replace("/"));
+                  void switchTenant(tenant.id)
+                    .then(() => router.replace("/"))
+                    .catch((err) => {
+                      Alert.alert(
+                        "Could not switch tenant",
+                        formatError(err),
+                      );
+                    });
                 }}
                 style={[
                   styles.tenantRow,

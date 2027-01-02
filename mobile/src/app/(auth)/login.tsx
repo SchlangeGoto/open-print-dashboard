@@ -21,11 +21,100 @@ import { isHostedServer } from "@/lib/config";
 import { formatError } from "@/lib/format";
 import { radius, spacing, useTheme } from "@/lib/theme";
 
+const BLOCKED_REDIRECT_ROUTES = [
+  "/login",
+  "/(auth)",
+  "/server-setup",
+  "/pair-qr",
+  "/connection-error",
+] as const;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isBlockedRedirectPath(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  return BLOCKED_REDIRECT_ROUTES.some(
+    (route) => lower === route || lower.startsWith(`${route}/`),
+  );
+}
+
+function safeRedirectTarget(next?: string): Href {
+  if (typeof next !== "string" || !next.startsWith("/")) {
+    return "/";
+  }
+  if (
+    next.startsWith("//") ||
+    next.startsWith("/\\") ||
+    next.includes("\\") ||
+    hasControlChar(next)
+  ) {
+    return "/";
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(next, "https://app.invalid");
+  } catch {
+    return "/";
+  }
+  if (parsed.origin !== "https://app.invalid") {
+    return "/";
+  }
+  if (/%(?:2f|5c|3f|23|25)/i.test(parsed.pathname)) {
+    return "/";
+  }
+
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(parsed.pathname);
+  } catch {
+    return "/";
+  }
+  if (
+    decodedPath.startsWith("//") ||
+    decodedPath.includes("\\") ||
+    hasControlChar(decodedPath)
+  ) {
+    return "/";
+  }
+
+  let normalizedPath: string;
+  try {
+    const normalizedUrl = new URL(
+      decodedPath.replace(/\/+/g, "/"),
+      "https://app.invalid",
+    );
+    if (normalizedUrl.origin !== "https://app.invalid") {
+      return "/";
+    }
+    normalizedPath = normalizedUrl.pathname;
+  } catch {
+    return "/";
+  }
+
+  if (
+    isBlockedRedirectPath(parsed.pathname) ||
+    isBlockedRedirectPath(normalizedPath)
+  ) {
+    return "/";
+  }
+
+  return `${parsed.pathname}${parsed.search}${parsed.hash}` as Href;
+}
+
 export default function LoginScreen() {
   const { api, status, serverUrl, login } = useAuth();
-  const { next } = useLocalSearchParams<{ next?: string }>();
+  const { next } = useLocalSearchParams<{ next?: string | string[] }>();
   const router = useRouter();
-  const target = (next && next.startsWith("/") ? next : "/") as Href;
+  const target = safeRedirectTarget(Array.isArray(next) ? next[0] : next);
   const theme = useTheme();
   const hosted = isHostedServer(serverUrl);
   const [email, setEmail] = useState("");

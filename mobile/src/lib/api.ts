@@ -220,9 +220,35 @@ export async function testServerConnection(input: string): Promise<string> {
   }
 }
 
+function isTenantMembership(item: unknown): item is TenantMembership {
+  return (
+    Boolean(item) &&
+    typeof item === "object" &&
+    typeof (item as { id?: unknown }).id === "string" &&
+    typeof (item as { is_active?: unknown }).is_active === "boolean"
+  );
+}
+
+function unwrapTenantMemberships(payload: unknown): TenantMembership[] | null {
+  const list = Array.isArray(payload)
+    ? payload
+    : payload &&
+        typeof payload === "object" &&
+        "data" in payload &&
+        Array.isArray((payload as { data?: unknown }).data)
+      ? (payload as { data: unknown[] }).data
+      : null;
+  if (!list || !list.every(isTenantMembership)) {
+    return null;
+  }
+  return list;
+}
+
 export class ApiClient {
   private refreshPromise: Promise<string | null> | null = null;
+  private refreshSessionEpoch: number | null = null;
   private epoch = 0;
+  private sessionEpoch = 0;
 
   constructor(private readonly options: ApiClientOptions) {}
 
@@ -273,10 +299,12 @@ export class ApiClient {
     retry = true,
   ): Promise<Response> {
     const baseUrl = this.baseUrl;
+    const requestSessionEpoch = this.sessionEpoch;
     const headers = new Headers(init.headers);
     const tokens = this.options.getTokens();
-    if (tokens?.accessToken) {
-      headers.set("Authorization", `Bearer ${tokens.accessToken}`);
+    const sentToken = tokens?.accessToken || null;
+    if (sentToken) {
+      headers.set("Authorization", `Bearer ${sentToken}`);
     }
     const tenantId = this.options.getTenantId();
     if (tenantId) {
@@ -298,8 +326,11 @@ export class ApiClient {
       res.headers.get("www-authenticate")?.toLowerCase().includes("bearer");
 
     if (isAuthChallenge && retry) {
-      const accessToken = await this.refreshAccessToken(true);
-      if (accessToken) {
+      if (this.sessionEpoch !== requestSessionEpoch) {
+        return res;
+      }
+      const accessToken = await this.refreshAccessToken(sentToken);
+      if (accessToken && this.sessionEpoch === requestSessionEpoch) {
         if (this.options.getTenantId() !== tenantId) {
           // The user switched tenants while the token refreshed. Replaying a
           // request built for the old tenant would act on the wrong one, and
@@ -330,18 +361,21 @@ export class ApiClient {
   /** Invalidate any in-flight refresh after the server/session changes. */
   invalidateSession(): void {
     this.epoch += 1;
+    this.sessionEpoch += 1;
   }
 
   private async expire(epoch: number): Promise<void> {
     if (epoch !== this.epoch) return;
-    this.epoch += 1;
+    const nextEpoch = ++this.epoch;
+    this.sessionEpoch += 1;
     await this.options.clearTokens();
+    if (this.epoch !== nextEpoch) return;
     this.options.onSessionExpired();
   }
 
   private async runRefresh(
     epoch: number,
-    force: boolean,
+    failedAccessToken: string | null,
   ): Promise<string | null> {
     const tokens = this.options.getTokens();
     if (!tokens?.refreshToken) {
@@ -351,8 +385,9 @@ export class ApiClient {
       return null;
     }
 
-    if (!force && tokens.accessToken && tokens.expiresAt > Date.now() + 15_000) {
-      return tokens.accessToken;
+    const current = tokens.accessToken || null;
+    if (current && current !== failedAccessToken) {
+      return current;
     }
 
     const res = await fetchWithTimeout(`${this.baseUrl}/login/refresh`, {
@@ -393,13 +428,30 @@ export class ApiClient {
     return next.accessToken;
   }
 
-  private async refreshAccessToken(force = false): Promise<string | null> {
-    if (this.refreshPromise) return this.refreshPromise;
+  private async refreshAccessToken(
+    failedAccessToken: string | null,
+  ): Promise<string | null> {
+    if (
+      this.refreshPromise &&
+      this.refreshSessionEpoch === this.sessionEpoch
+    ) {
+      return this.refreshPromise;
+    }
+    const current = this.options.getTokens()?.accessToken || null;
+    if (current && current !== failedAccessToken) {
+      return current;
+    }
     const epoch = this.epoch;
-    this.refreshPromise = this.runRefresh(epoch, force).finally(() => {
-      this.refreshPromise = null;
+    const sessionEpoch = this.sessionEpoch;
+    const promise = this.runRefresh(epoch, failedAccessToken).finally(() => {
+      if (this.refreshPromise === promise) {
+        this.refreshPromise = null;
+        this.refreshSessionEpoch = null;
+      }
     });
-    return this.refreshPromise;
+    this.refreshPromise = promise;
+    this.refreshSessionEpoch = sessionEpoch;
+    return promise;
   }
 
   async login(email: string, password: string): Promise<UserPublic> {
@@ -419,6 +471,7 @@ export class ApiClient {
       expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
     };
     this.epoch += 1;
+    this.sessionEpoch += 1;
     await this.options.setTokens(tokens);
     try {
       return await this.getMe();
@@ -489,7 +542,8 @@ export class ApiClient {
         throw new ApiError(401, "Could not verify the new session. Try pairing again.");
       }
       if (tenantsRes.ok) {
-        tenants = (await tenantsRes.json()) as TenantMembership[];
+        const payload: unknown = await tenantsRes.json().catch(() => null);
+        tenants = unwrapTenantMemberships(payload);
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -523,11 +577,15 @@ export class ApiClient {
     // Let an in-flight refresh settle first. Bumping the epoch before it
     // finishes would discard the rotated token while it stays valid on the
     // server.
-    if (this.refreshPromise) {
+    if (
+      this.refreshPromise &&
+      this.refreshSessionEpoch === this.sessionEpoch
+    ) {
       await this.refreshPromise.catch(() => null);
     }
     const tokens = this.options.getTokens();
     this.epoch += 1;
+    this.sessionEpoch += 1;
     try {
       if (tokens?.refreshToken) {
         await fetchWithTimeout(
@@ -556,10 +614,14 @@ export class ApiClient {
   }
 
   async getMeTenants(): Promise<TenantMembership[]> {
-    const data = await this.request<ListResponse<TenantMembership>>(
-      "/me/tenants",
-    );
-    return data.data;
+    const data = await this.request<
+      ListResponse<TenantMembership> | TenantMembership[]
+    >("/me/tenants");
+    const tenants = unwrapTenantMemberships(data);
+    if (!tenants) {
+      throw new ApiError(0, "Unexpected tenant list response.");
+    }
+    return tenants;
   }
 
   async getTenantMembers(): Promise<TenantMember[]> {
